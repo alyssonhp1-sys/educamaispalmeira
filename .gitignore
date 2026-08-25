@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais
+venv/
+.venv/
+env/
+
+# Variáveis e segredos
+.env
+.env.*
+!.env.example
+
+# Banco local
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploads dos usuários
+src/static/uploads/
+
+# Node / React
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
