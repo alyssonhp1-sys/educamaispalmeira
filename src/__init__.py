@@ -43,6 +43,7 @@ def create_app():
     from src import models
     with app.app_context():
         db.create_all()
+        models.ensure_schema()
         if not models.Usuario.query.filter_by(login="admin").first():
             s = bcrypt.generate_password_hash("admin123").decode("utf-8")
             db.session.add(models.Usuario(

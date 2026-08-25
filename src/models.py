@@ -1,6 +1,7 @@
 from src import db, login_manager
 from flask_login import UserMixin
 from datetime import datetime
+from sqlalchemy import inspect, or_, text
 
 @login_manager.user_loader
 def load_user(user_id):
@@ -45,7 +46,7 @@ class Turma(db.Model):
     etapa_ensino = db.Column(db.String(20), default='fundamental')
     
     escola_id = db.Column(db.Integer, db.ForeignKey('escola.id'), nullable=False)
-    escola = db.relationship('Escola', backref=db.backref('turmas', cascade="all, delete-orphan"))
+    escola = db.relationship('Escola', backref=db.backref('turmas'))
 
 class Disciplina(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -79,11 +80,15 @@ class Aluno(db.Model):
     rota_transporte = db.Column(db.String(100), nullable=True)
     nis_bolsa = db.Column(db.String(50), nullable=True)
     
-    situacao = db.Column(db.String(20), default='cursando') 
-    
-    # Relacionamento com Turma Atual (Pode ser null se arquivado/formado)
-    turma_id = db.Column(db.Integer, db.ForeignKey('turma.id'), nullable=True)
-    turma = db.relationship('Turma', backref=db.backref('alunos', cascade="all, delete-orphan"))
+    situacao = db.Column(db.String(20), default='cursando')
+
+    # Escola de origem permanece mesmo se a turma for encerrada ou excluída.
+    escola_id = db.Column(db.Integer, db.ForeignKey('escola.id'), nullable=True)
+    escola = db.relationship('Escola', backref=db.backref('alunos_escola'))
+
+    # Relacionamento com Turma Atual (null = sem turma / aguardando rematrícula)
+    turma_id = db.Column(db.Integer, db.ForeignKey('turma.id', ondelete='SET NULL'), nullable=True)
+    turma = db.relationship('Turma', backref=db.backref('alunos'))
 
 # --- TABELAS OPERACIONAIS (Ano Vigente) ---
 
@@ -153,3 +158,45 @@ class Planejamento(db.Model):
     arquivado = db.Column(db.Boolean, default=False)
     professor = db.relationship('Professor')
     turma = db.relationship('Turma')
+
+
+def alunos_da_escola(escola_id):
+    """Alunos da escola, inclusive os que estão sem turma (turma_id nulo)."""
+    return (
+        Aluno.query.outerjoin(Turma, Aluno.turma_id == Turma.id)
+        .filter(or_(Aluno.escola_id == escola_id, Turma.escola_id == escola_id))
+        .distinct()
+        .all()
+    )
+
+
+def ensure_schema():
+    """
+    Ajustes não destrutivos em bancos já existentes.
+    create_all() não adiciona colunas novas em tabelas antigas.
+    """
+    insp = inspect(db.engine)
+    if 'aluno' not in insp.get_table_names():
+        return
+    colunas = {c['name'] for c in insp.get_columns('aluno')}
+    if 'escola_id' not in colunas:
+        db.session.execute(text('ALTER TABLE aluno ADD COLUMN escola_id INTEGER'))
+        db.session.commit()
+
+    pendentes = Aluno.query.filter(Aluno.escola_id.is_(None)).all()
+    if not pendentes:
+        return
+    for aluno in pendentes:
+        if aluno.turma is not None:
+            aluno.escola_id = aluno.turma.escola_id
+            continue
+        hist = (
+            HistoricoAnual.query.filter_by(aluno_id=aluno.id)
+            .order_by(HistoricoAnual.id.desc())
+            .first()
+        )
+        if hist and hist.escola_nome:
+            escola = Escola.query.filter_by(nome=hist.escola_nome).first()
+            if escola:
+                aluno.escola_id = escola.id
+    db.session.commit()

@@ -3,7 +3,7 @@ from flask_login import login_required, current_user
 from werkzeug.utils import secure_filename
 from src import db
 from src.http import ok, err
-from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo
+from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.utils import allowed_file
 import os, json
 from datetime import datetime
@@ -19,16 +19,18 @@ def buscar_alunos():
     if not termo or len(termo) < 2:
         return ok([])
 
-    query = Aluno.query.join(Turma, Aluno.turma_id == Turma.id, isouter=True)
-    
-    # 1. Filtro de Segurança: Se for gestor, filtra apenas alunos da sua escola
+    query = Aluno.query.outerjoin(Turma, Aluno.turma_id == Turma.id)
+
+    # 1. Filtro de Segurança: gestor vê alunos da sua escola, inclusive sem turma
     if current_user.papel == 'gestor_escolar':
-        query = query.filter(Turma.escola_id == current_user.escola_id)
+        query = query.filter(
+            (Aluno.escola_id == current_user.escola_id) | (Turma.escola_id == current_user.escola_id)
+        )
     
     # 2. Busca por nome ou CPF (case insensitive)
     alunos = query.filter(
         (Aluno.nome.ilike(f'%{termo}%')) | (Aluno.cpf.ilike(f'%{termo}%'))
-    ).limit(10).all()
+    ).distinct().limit(10).all()
 
     # Retorna lista formatada, incluindo o nome da turma
     return ok([{'id': a.id, 'nome': a.nome, 'cpf': a.cpf, 'turma': a.turma.nome if a.turma else 'Sem Turma'} for a in alunos])
@@ -87,10 +89,11 @@ def encerrar_turma(id):
     if current_user.papel != 'gestor_escolar': return err('Sem permissão', 403)
     turma = db.session.get(Turma, id)
     if not turma: return err('Turma não encontrada', 404)
-    
-    for aluno in turma.alunos:
+
+    alunos = list(turma.alunos)
+    for aluno in alunos:
         dados_historico = {}
-        
+
         if turma.etapa_ensino == 'fundamental':
             notas = RegistroNota.query.filter_by(aluno_id=aluno.id).all()
             faltas = RegistroFalta.query.filter_by(aluno_id=aluno.id).all()
@@ -98,22 +101,20 @@ def encerrar_turma(id):
                 'notas': [{'disc': n.disciplina_id, 'bim': n.bimestre, 'val': n.valor} for n in notas],
                 'faltas': [{'disc': f.disciplina_id, 'bim': f.bimestre, 'qtd': f.quantidade} for f in faltas]
             }
-            for n in notas: db.session.delete(n)
-            for f in faltas: db.session.delete(f)
-            
         elif turma.etapa_ensino == 'infantil':
             rels = RelatorioDescritivo.query.filter_by(aluno_id=aluno.id).all()
             dados_historico = {
                 'pareceres': [{'eixo': r.eixo, 'bim': r.bimestre, 'aval': r.avaliacao, 'obs': r.observacao} for r in rels]
             }
-            for r in rels: db.session.delete(r)
 
         hist = HistoricoAnual(
             ano_letivo=turma.ano_letivo, aluno_id=aluno.id, escola_nome=turma.escola.nome, turma_nome=turma.nome,
             etapa=turma.etapa_ensino, situacao_final=aluno.situacao, dados_fechamento=json.dumps(dados_historico)
         )
         db.session.add(hist)
-        aluno.turma_id = None 
+        if not aluno.escola_id:
+            aluno.escola_id = turma.escola_id
+        aluno.turma_id = None
 
     turma.status = 'concluida'
     db.session.commit()
@@ -237,8 +238,15 @@ def matricular_aluno():
         dn = datetime.strptime(d['data_nascimento'], '%Y-%m-%d').date()
     except Exception:
         dn = None
+    turma = db.session.get(Turma, d.get('turma_id')) if d.get('turma_id') else None
+    escola_id = None
+    if turma:
+        escola_id = turma.escola_id
+    elif current_user.escola_id:
+        escola_id = current_user.escola_id
     novo_aluno = Aluno(
-        nome=d['nome'], cpf=d['cpf'], turma_id=d['turma_id'],
+        nome=d['nome'], cpf=d['cpf'], turma_id=d.get('turma_id'),
+        escola_id=escola_id,
         data_nascimento=dn, local_nascimento=d.get('local_nascimento'),
         endereco=d.get('endereco'), telefone=d.get('telefone'),
         nome_mae=d.get('nome_mae'), prof_mae=d.get('prof_mae'),
@@ -280,6 +288,21 @@ def excluir_item(tipo, id):
 
     if item:
         try:
+            if tipo == 'turma':
+                turma = item
+                if Planejamento.query.filter_by(turma_id=turma.id).count():
+                    return err('Não é possível excluir esta turma pois existem planejamentos vinculados. Encerre o ano ou remova os planejamentos primeiro.')
+                for aluno in list(turma.alunos):
+                    if not aluno.escola_id:
+                        aluno.escola_id = turma.escola_id
+                    aluno.turma_id = None
+                db.session.flush()
+            elif tipo == 'escola':
+                n_turmas = Turma.query.filter_by(escola_id=item.id).count()
+                n_profs = Professor.query.filter_by(escola_id=item.id).count()
+                n_alunos = len(alunos_da_escola(item.id))
+                if n_turmas or n_profs or n_alunos:
+                    return err('Não é possível excluir esta escola pois ela possui turmas, professores ou alunos vinculados. Remova ou realoque as dependências primeiro.')
             if tipo == 'professor' and item.usuario:
                 db.session.delete(item.usuario)
             db.session.delete(item)

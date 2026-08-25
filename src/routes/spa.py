@@ -4,7 +4,7 @@ from src import db
 from src.http import ok, err
 from src.models import (
     Escola, Professor, Usuario, Aluno, Aviso, Turma, Planejamento,
-    Disciplina,
+    Disciplina, alunos_da_escola,
 )
 
 spa_bp = Blueprint("spa", __name__)
@@ -57,6 +57,7 @@ def aluno_payload(aluno):
         "situacao": aluno.situacao,
         "turmaId": aluno.turma_id,
         "turmaNome": aluno.turma.nome if aluno.turma else None,
+        "escolaId": aluno.escola_id,
         "dataNascimento": aluno.data_nascimento.isoformat() if aluno.data_nascimento else None,
         "endereco": aluno.endereco,
         "telefone": aluno.telefone,
@@ -159,7 +160,7 @@ def api_dashboard():
         todas = Turma.query.filter_by(escola_id=escola.id).all()
         professores = Professor.query.filter_by(escola_id=escola.id).all()
         disciplinas = Disciplina.query.all()
-        alunos = Aluno.query.join(Turma).filter(Turma.escola_id == escola.id).all()
+        alunos = alunos_da_escola(escola.id)
         avisos = Aviso.query.filter(
             (Aviso.escola_destino_id == escola.id) | (Aviso.escola_destino_id == None)
         ).order_by(Aviso.data_criacao.desc()).all()
@@ -249,7 +250,7 @@ def api_monitorar(escola_id):
         "turmas": [turma_payload(t) for t in turmas],
         "professores": [{"id": p.id, "nome": p.nome, "cpf": p.cpf} for p in professores],
         "disciplinas": [{"id": d.id, "nome": d.nome} for d in disciplinas],
-        "totalAlunos": sum(len(t.alunos) for t in turmas),
+        "totalAlunos": len(alunos_da_escola(escola.id)),
     })
 
 
