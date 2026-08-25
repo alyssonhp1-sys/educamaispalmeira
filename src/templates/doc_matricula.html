@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Ficha de Matrícula - {{ aluno.nome }}</title>
+    <style>
+        body { font-family: 'Arial', sans-serif; margin: 0; padding: 20px; font-size: 12px; }
+        
+        .header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 10px; }
+        .logo { width: 80px; margin-bottom: 5px; }
+        
+        /* Título Limpo */
+        .title { 
+            font-size: 18px; 
+            font-weight: bold; 
+            text-transform: uppercase; 
+            margin-top: 10px;
+        }
+        
+        .section { margin-bottom: 10px; border: 1px solid #ccc; padding: 8px; }
+        .section-title { font-weight: bold; background: #f9f9f9; padding: 3px; margin: -8px -8px 8px -8px; border-bottom: 1px solid #ccc; font-size: 11px; }
+        
+        .row { display: flex; margin-bottom: 5px; }
+        .field { flex: 1; margin-right: 10px; }
+        .label { font-weight: bold; font-size: 9px; color: #555; text-transform: uppercase; }
+        .value { border-bottom: 1px solid #999; padding-bottom: 2px; min-height: 14px; font-size: 12px; }
+        
+        .signatures { margin-top: 80px; display: flex; justify-content: space-between; }
+        .sig-box { width: 45%; text-align: center; border-top: 1px solid #000; padding-top: 5px; font-size: 11px; }
+        
+        .footer-date { 
+            margin-top: 40px; 
+            text-align: right; 
+            font-style: italic; 
+            font-size: 11px;
+        }
+        
+        @media print { @page { margin: 1cm; } .no-print { display: none; } }
+    </style>
+</head>
+<body onload="window.print()">
+    <div class="no-print" style="text-align: center; margin-bottom: 20px;">
+        <button onclick="window.print()" style="padding: 10px 20px; font-weight: bold; cursor: pointer;">IMPRIMIR FICHA</button>
+    </div>
+
+    <div class="header">
+        <img src="{{ url_for('static', filename='img/logo.png') }}" class="logo">
+        <div style="font-weight: bold; font-size: 14px;">PREFEITURA MUNICIPAL DE PALMEIRA DO PIAUÍ</div>
+        <div style="font-size: 12px;">SECRETARIA MUNICIPAL DE EDUCAÇÃO</div>
+        <div style="font-size: 12px; margin-bottom: 10px;">{{ aluno.turma.escola.nome }}</div>
+        <div class="title">FICHA DE MATRÍCULA ESCOLAR</div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">1. DADOS DO ALUNO</div>
+        <div class="row">
+            <div class="field" style="flex: 3;"><div class="label">Nome Completo</div><div class="value">{{ aluno.nome }}</div></div>
+            <div class="field" style="flex: 1;"><div class="label">Nº Matrícula (CPF)</div><div class="value">{{ aluno.cpf }}</div></div>
+        </div>
+        <div class="row">
+            <div class="field"><div class="label">Data Nascimento</div><div class="value">{{ aluno.data_nascimento.strftime('%d/%m/%Y') if aluno.data_nascimento else '-' }}</div></div>
+            <div class="field"><div class="label">Naturalidade</div><div class="value">{{ aluno.local_nascimento or '-' }}</div></div>
+            <div class="field"><div class="label">Turma</div><div class="value">{{ aluno.turma.nome }} ({{ aluno.turma.ano_letivo }})</div></div>
+        </div>
+        <div class="row">
+            <div class="field" style="flex: 3;"><div class="label">Endereço</div><div class="value">{{ aluno.endereco or '-' }}</div></div>
+            <div class="field" style="flex: 1;"><div class="label">Telefone</div><div class="value">{{ aluno.telefone or '-' }}</div></div>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">2. FILIAÇÃO</div>
+        <div class="row"><div class="field" style="flex: 2;"><div class="label">Mãe</div><div class="value">{{ aluno.nome_mae or '-' }}</div></div><div class="field" style="flex: 1;"><div class="label">Profissão</div><div class="value">{{ aluno.prof_mae or '-' }}</div></div></div>
+        <div class="row"><div class="field" style="flex: 2;"><div class="label">Pai</div><div class="value">{{ aluno.nome_pai or '-' }}</div></div><div class="field" style="flex: 1;"><div class="label">Profissão</div><div class="value">{{ aluno.prof_pai or '-' }}</div></div></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">3. INFORMAÇÕES COMPLEMENTARES</div>
+        <div class="row"><div class="field"><div class="label">Alergia?</div><div class="value">{{ aluno.tem_alergia if aluno.tem_alergia else 'NÃO' }}</div></div><div class="field"><div class="label">Deficiência?</div><div class="value">{{ aluno.tem_deficiencia if aluno.tem_deficiencia else 'NÃO' }}</div></div></div>
+        <div class="row"><div class="field"><div class="label">Transporte Escolar</div><div class="value">{{ aluno.rota_transporte if aluno.rota_transporte else 'NÃO UTILIZA' }}</div></div><div class="field"><div class="label">Bolsa Família (NIS)</div><div class="value">{{ aluno.nis_bolsa if aluno.nis_bolsa else 'NÃO' }}</div></div></div>
+    </div>
+
+    <div style="margin-top: 20px; font-size: 10px; text-align: justify;">
+        Declaro que as informações acima são verdadeiras e assumo a responsabilidade por manter os dados atualizados junto à escola.
+    </div>
+
+    <div class="signatures">
+        <div class="sig-box">Responsável pela Matrícula (Escola)</div>
+        <div class="sig-box">Pai / Mãe ou Responsável</div>
+    </div>
+
+    <div class="footer-date">
+        Palmeira do Piauí - PI, {{ data_hoje }}
+    </div>
+</body>
+</html>

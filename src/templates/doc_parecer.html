@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Parecer Descritivo - {{ aluno.nome }}</title>
+    <style>
+        body { font-family: 'Arial', sans-serif; margin: 0; padding: 20px; font-size: 11px; }
+        
+        .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; }
+        .logo { width: 60px; margin-bottom: 5px; }
+        .org-name { font-size: 14px; font-weight: bold; text-transform: uppercase; }
+        .doc-title { font-size: 16px; font-weight: bold; text-transform: uppercase; margin-top: 10px; text-decoration: underline; }
+        
+        .student-info { background: #f0f0f0; padding: 10px; margin-bottom: 20px; border: 1px solid #ccc; font-size: 12px; }
+        
+        .bimestre-box { margin-bottom: 25px; page-break-inside: avoid; border: 1px solid #999; padding: 10px; }
+        .bimestre-title { background-color: #e0f7fa; padding: 5px; font-weight: bold; text-transform: uppercase; border-bottom: 1px solid #999; margin-bottom: 10px; color: #006064; }
+        
+        .eixo-item { margin-bottom: 8px; }
+        .eixo-name { font-weight: bold; text-decoration: underline; font-size: 12px; }
+        .aval-tag { display: inline-block; padding: 2px 6px; background: #eee; border-radius: 4px; font-size: 10px; font-weight: bold; margin-left: 5px; }
+        .obs-text { display: block; margin-top: 2px; font-style: italic; color: #555; text-align: justify; }
+
+        .footer-date { margin-top: 40px; text-align: right; font-style: italic; font-size: 12px; }
+        
+        .signatures { margin-top: 60px; display: flex; justify-content: space-between; }
+        .sig-box { width: 40%; text-align: center; border-top: 1px solid #000; padding-top: 5px; }
+
+        @media print { @page { margin: 1.5cm; } .no-print { display: none; } }
+    </style>
+</head>
+<body onload="window.print()">
+    <div class="no-print" style="text-align: center; margin-bottom: 20px;">
+        <button onclick="window.print()" style="padding: 10px 20px; font-weight: bold;">IMPRIMIR PARECER</button>
+    </div>
+
+    <div class="header">
+        <img src="{{ url_for('static', filename='img/logo.png') }}" class="logo">
+        <div class="org-name">SECRETARIA MUNICIPAL DE EDUCAÇÃO - PALMEIRA DO PIAUÍ</div>
+        <div>Escola Municipal {{ aluno.turma.escola.nome }}</div>
+        <div class="doc-title">RELATÓRIO DESCRITIVO DE DESENVOLVIMENTO</div>
+    </div>
+
+    <div class="student-info">
+        <strong>Aluno(a):</strong> {{ aluno.nome }} <br>
+        <strong>Turma:</strong> {{ aluno.turma.nome }} | <strong>Etapa:</strong> Educação Infantil <br>
+        <strong>Ano Letivo:</strong> {{ aluno.turma.ano_letivo }}
+    </div>
+
+    <!-- LOOP DOS BIMESTRES -->
+    {% for bim in [1, 2, 3, 4] %}
+        {% if pareceres[bim] %}
+        <div class="bimestre-box">
+            <div class="bimestre-title">{{ bim }}º BIMESTRE</div>
+            
+            {% for p in pareceres[bim] %}
+            <div class="eixo-item">
+                <span class="eixo-name">{{ p.eixo }}</span>: 
+                <span class="aval-tag">{{ p.avaliacao }}</span>
+                {% if p.observacao %}
+                <span class="obs-text">"{{ p.observacao }}"</span>
+                {% endif %}
+            </div>
+            <hr style="border:0; border-top:1px dashed #eee;">
+            {% endfor %}
+        </div>
+        {% endif %}
+    {% endfor %}
+
+    {% if not pareceres[1] and not pareceres[2] and not pareceres[3] and not pareceres[4] %}
+        <p style="text-align: center; padding: 50px; color: #999;">Nenhum parecer registrado para este aluno ainda.</p>
+    {% endif %}
+
+    <div class="signatures">
+        <div class="sig-box">Professor(a) Regente</div>
+        <div class="sig-box">Coordenação Pedagógica</div>
+    </div>
+
+    <div class="footer-date">
+        Palmeira do Piauí - PI, {{ data_hoje }}
+    </div>
+
+</body>
+</html>

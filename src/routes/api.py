@@ -1,0 +1,376 @@
+from flask import Blueprint, request, current_app
+from flask_login import login_required, current_user
+from werkzeug.utils import secure_filename
+from src import db
+from src.http import ok, err
+from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo
+from src.utils import allowed_file
+import os, json
+from datetime import datetime
+from sqlalchemy.exc import IntegrityError
+
+api_bp = Blueprint('api', __name__)
+
+# --- NOVA ROTA: BUSCA INTELIGENTE DE ALUNOS (CORRIGIDA) ---
+@api_bp.route('/api/alunos/busca', methods=['GET'])
+@login_required
+def buscar_alunos():
+    termo = request.args.get('q', '').strip()
+    if not termo or len(termo) < 2:
+        return ok([])
+
+    query = Aluno.query.join(Turma, Aluno.turma_id == Turma.id, isouter=True)
+    
+    # 1. Filtro de Segurança: Se for gestor, filtra apenas alunos da sua escola
+    if current_user.papel == 'gestor_escolar':
+        query = query.filter(Turma.escola_id == current_user.escola_id)
+    
+    # 2. Busca por nome ou CPF (case insensitive)
+    alunos = query.filter(
+        (Aluno.nome.ilike(f'%{termo}%')) | (Aluno.cpf.ilike(f'%{termo}%'))
+    ).limit(10).all()
+
+    # Retorna lista formatada, incluindo o nome da turma
+    return ok([{'id': a.id, 'nome': a.nome, 'cpf': a.cpf, 'turma': a.turma.nome if a.turma else 'Sem Turma'} for a in alunos])
+
+# --- ESCOLAS ---
+@api_bp.route('/api/escolas', methods=['POST'])
+@login_required
+def api_criar_escola():
+    d = request.get_json()
+    if not d.get('nome') or not d.get('inep'): return err('Preencha todos os campos')
+    if Escola.query.filter_by(inep=d['inep']).first(): return err('INEP existe')
+    
+    inf = d.get('oferta_infantil', True); fund = d.get('oferta_fundamental', True)
+
+    n = Escola(nome=d['nome'], inep=d['inep'], oferta_infantil=inf, oferta_fundamental=fund)
+    db.session.add(n)
+    db.session.flush()
+    db.session.add(Usuario(login=d['inep'], nome='Diretor(a)', papel='gestor_escolar', escola_id=n.id, primeiro_acesso=True))
+    db.session.commit()
+    return ok({'mensagem': 'Escola criada!'})
+
+@api_bp.route('/api/escolas/<int:id>', methods=['PUT'])
+@login_required
+def api_editar_escola(id):
+    if current_user.papel != 'dirigente': return err('Acesso negado', 403)
+    escola = db.session.get(Escola, id)
+    if not escola: return err('Escola não encontrada', 404)
+    
+    d = request.get_json()
+    if 'oferta_infantil' in d: escola.oferta_infantil = d['oferta_infantil']
+    if 'oferta_fundamental' in d: escola.oferta_fundamental = d['oferta_fundamental']
+    
+    db.session.commit()
+    return ok({'mensagem': 'Configurações atualizadas!'})
+
+# --- TURMAS ---
+@api_bp.route('/api/turmas', methods=['POST'])
+@login_required
+def api_criar_turma():
+    d = request.get_json()
+    if not d.get('nome') or not d.get('ano_letivo'): return err('Nome e Ano são obrigatórios')
+    
+    etapa = d.get('etapa', 'fundamental')
+    db.session.add(Turma(
+        nome=d['nome'], 
+        ano_letivo=d['ano_letivo'], 
+        escola_id=current_user.escola_id,
+        etapa_ensino=etapa
+    ))
+    db.session.commit()
+    return ok({'mensagem': 'Turma criada!'})
+
+@api_bp.route('/api/turmas/<int:id>/encerrar', methods=['POST'])
+@login_required
+def encerrar_turma(id):
+    if current_user.papel != 'gestor_escolar': return err('Sem permissão', 403)
+    turma = db.session.get(Turma, id)
+    if not turma: return err('Turma não encontrada', 404)
+    
+    for aluno in turma.alunos:
+        dados_historico = {}
+        
+        if turma.etapa_ensino == 'fundamental':
+            notas = RegistroNota.query.filter_by(aluno_id=aluno.id).all()
+            faltas = RegistroFalta.query.filter_by(aluno_id=aluno.id).all()
+            dados_historico = {
+                'notas': [{'disc': n.disciplina_id, 'bim': n.bimestre, 'val': n.valor} for n in notas],
+                'faltas': [{'disc': f.disciplina_id, 'bim': f.bimestre, 'qtd': f.quantidade} for f in faltas]
+            }
+            for n in notas: db.session.delete(n)
+            for f in faltas: db.session.delete(f)
+            
+        elif turma.etapa_ensino == 'infantil':
+            rels = RelatorioDescritivo.query.filter_by(aluno_id=aluno.id).all()
+            dados_historico = {
+                'pareceres': [{'eixo': r.eixo, 'bim': r.bimestre, 'aval': r.avaliacao, 'obs': r.observacao} for r in rels]
+            }
+            for r in rels: db.session.delete(r)
+
+        hist = HistoricoAnual(
+            ano_letivo=turma.ano_letivo, aluno_id=aluno.id, escola_nome=turma.escola.nome, turma_nome=turma.nome,
+            etapa=turma.etapa_ensino, situacao_final=aluno.situacao, dados_fechamento=json.dumps(dados_historico)
+        )
+        db.session.add(hist)
+        aluno.turma_id = None 
+
+    turma.status = 'concluida'
+    db.session.commit()
+    return ok({'mensagem': 'Ano encerrado e arquivado.'})
+
+# --- NOTAS E PARECERES ---
+@api_bp.route('/api/turmas/<int:turma_id>/disciplinas/<int:disciplina_id>/notas', methods=['POST'])
+@login_required
+def salvar_notas(turma_id, disciplina_id):
+    if current_user.papel == 'coordenador_pedagogico': return err('Apenas leitura', 403)
+    
+    turma = db.session.get(Turma, turma_id)
+    dados = request.get_json()
+    
+    if turma.etapa_ensino == 'fundamental':
+        ids = list(set([d['aluno_id'] for d in dados]))
+        RegistroNota.query.filter(RegistroNota.aluno_id.in_(ids), RegistroNota.disciplina_id==disciplina_id).delete(synchronize_session=False)
+        RegistroFalta.query.filter(RegistroFalta.aluno_id.in_(ids), RegistroFalta.disciplina_id==disciplina_id).delete(synchronize_session=False)
+        for item in dados:
+            v_str = str(item['valor']).upper().strip()
+            a = db.session.get(Aluno, item['aluno_id'])
+            if v_str == 'T': 
+                if a: a.situacao = 'transferido'
+                continue
+            try: val = float(v_str)
+            except: continue
+            if item['tipo'] == 'nota': db.session.add(RegistroNota(aluno_id=item['aluno_id'], disciplina_id=disciplina_id, bimestre=int(item['bimestre']), valor=val, tipo='bimestral'))
+            elif item['tipo'] == 'falta': db.session.add(RegistroFalta(aluno_id=item['aluno_id'], disciplina_id=disciplina_id, bimestre=int(item['bimestre']), quantidade=int(val)))
+            
+    elif turma.etapa_ensino == 'infantil':
+        for item in dados:
+            RelatorioDescritivo.query.filter_by(aluno_id=item['aluno_id'], eixo=item['eixo'], bimestre=item['bimestre']).delete()
+            db.session.add(RelatorioDescritivo(aluno_id=item['aluno_id'], eixo=item['eixo'], bimestre=item['bimestre'], avaliacao=item['avaliacao'], observacao=item.get('observacao', '')))
+
+    db.session.commit()
+    return ok({'mensagem': 'Salvo!'})
+
+# --- MONITORAMENTO (RETORNA DADOS PARA O DIÁRIO) ---
+@api_bp.route('/api/monitoramento/turma/<int:turma_id>/disciplina/<int:disciplina_id>')
+@login_required
+def api_monitoramento(turma_id, disciplina_id):
+    turma = db.session.get(Turma, turma_id)
+    if not turma:
+        return err('Turma não encontrada', 404)
+    res = []
+    
+    if turma.etapa_ensino == 'infantil':
+        for a in turma.alunos:
+            rels = RelatorioDescritivo.query.filter_by(aluno_id=a.id).all()
+            res.append({
+                'id': a.id, 'situacao': a.situacao,
+                'pareceres': [{'eixo': r.eixo, 'bim': r.bimestre, 'aval': r.avaliacao, 'obs': r.observacao} for r in rels]
+            })
+    else:
+        for a in turma.alunos:
+            n = RegistroNota.query.filter_by(aluno_id=a.id, disciplina_id=disciplina_id).all()
+            f = RegistroFalta.query.filter_by(aluno_id=a.id, disciplina_id=disciplina_id).all()
+            res.append({
+                'id': a.id, 'situacao': a.situacao, 
+                'notas': [{'bimestre': x.bimestre, 'valor': x.valor} for x in n], 
+                'faltas': [{'bimestre': x.bimestre, 'quantidade': x.quantidade} for x in f]
+            })
+            
+    return ok(res)
+
+# --- CADASTROS E OPERAÇÕES GERAIS ---
+
+@api_bp.route('/api/professores', methods=['POST'])
+@login_required
+def api_criar_professor():
+    d = request.get_json()
+    eid = current_user.escola_id if current_user.escola_id else d.get('escola_id')
+    if Usuario.query.filter_by(login=d['cpf']).first():
+        return err('CPF existe')
+    u = Usuario(login=d['cpf'], nome=d['nome'], papel='professor', escola_id=eid, primeiro_acesso=True)
+    db.session.add(u)
+    db.session.flush()
+    db.session.add(Professor(nome=d['nome'], cpf=d['cpf'], escola_id=eid, usuario_id=u.id))
+    db.session.commit()
+    return ok({'mensagem': 'Criado!'})
+
+@api_bp.route('/api/escolas/<int:escola_id>/coordenadores', methods=['POST'])
+@login_required
+def adicionar_coordenador(escola_id):
+    d = request.get_json()
+    if Usuario.query.filter_by(login=d['login']).first():
+        return err('Login existe')
+    if Usuario.query.filter_by(escola_id=escola_id, papel='coordenador_pedagogico').count() >= 2:
+        return err('Limite de 2 atingido')
+    db.session.add(Usuario(login=d['login'], nome=d['nome'], papel='coordenador_pedagogico', escola_id=escola_id, primeiro_acesso=True))
+    db.session.commit()
+    return ok({'mensagem': 'Criado!'})
+
+@api_bp.route('/api/escolas/<int:escola_id>/diretor', methods=['POST'])
+@login_required
+def api_criar_diretor(escola_id):
+    e = db.session.get(Escola, escola_id)
+    if Usuario.query.filter_by(login=e.inep).first():
+        return err('Diretor existe')
+    db.session.add(Usuario(login=e.inep, nome='Diretor(a)', papel='gestor_escolar', escola_id=e.id))
+    db.session.commit()
+    return ok({'mensagem': 'Criado!'})
+
+@api_bp.route('/api/disciplinas', methods=['POST'])
+@login_required
+def api_criar_disciplina():
+    d = request.get_json()
+    if Disciplina.query.filter_by(nome=d['nome']).first():
+        return err('Já existe')
+    db.session.add(Disciplina(nome=d['nome']))
+    db.session.commit()
+    return ok({'mensagem': 'Criada!'})
+
+@api_bp.route('/api/alunos', methods=['POST'])
+@login_required
+def matricular_aluno():
+    d = request.get_json()
+    if Aluno.query.filter_by(cpf=d['cpf']).first():
+        return err('Existe')
+    try:
+        dn = datetime.strptime(d['data_nascimento'], '%Y-%m-%d').date()
+    except Exception:
+        dn = None
+    novo_aluno = Aluno(
+        nome=d['nome'], cpf=d['cpf'], turma_id=d['turma_id'],
+        data_nascimento=dn, local_nascimento=d.get('local_nascimento'),
+        endereco=d.get('endereco'), telefone=d.get('telefone'),
+        nome_mae=d.get('nome_mae'), prof_mae=d.get('prof_mae'),
+        nome_pai=d.get('nome_pai'), prof_pai=d.get('prof_pai'),
+        tem_alergia=d.get('alergia_detalhe'), tem_deficiencia=d.get('deficiencia_detalhe'),
+        rota_transporte=d.get('rota_transporte'), nis_bolsa=d.get('nis_bolsa')
+    )
+    db.session.add(novo_aluno)
+    db.session.commit()
+    return ok({'mensagem': 'Matriculado!', 'id': novo_aluno.id})
+
+@api_bp.route('/api/alocacoes', methods=['POST'])
+@login_required
+def alocar_professor():
+    d = request.get_json()
+    ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=d['disciplina_id']).first()
+    if ex:
+        ex.professor_id = d['professor_id']
+    else:
+        db.session.add(Alocacao(professor_id=d['professor_id'], turma_id=d['turma_id'], disciplina_id=d['disciplina_id']))
+    db.session.commit()
+    return ok({'mensagem': 'Alocado!'})
+
+@api_bp.route('/api/excluir/<tipo>/<int:id>', methods=['DELETE'])
+@login_required
+def excluir_item(tipo, id):
+    item = None
+    if tipo == 'aviso':
+        item = db.session.get(Aviso, id)
+        if item and (current_user.papel == 'dirigente' or item.autor_id == current_user.id or item.escola_destino_id == current_user.escola_id):
+            db.session.delete(item)
+            db.session.commit()
+            return ok({'mensagem': 'Excluído'})
+        return err('Sem permissão', 403)
+
+    model_map = {'turma': Turma, 'aluno': Aluno, 'professor': Professor, 'escola': Escola, 'usuario': Usuario, 'disciplina': Disciplina}
+    if current_user.papel in ['dirigente', 'gestor_escolar']:
+        item = db.session.get(model_map.get(tipo), id)
+
+    if item:
+        try:
+            if tipo == 'professor' and item.usuario:
+                db.session.delete(item.usuario)
+            db.session.delete(item)
+            db.session.commit()
+            return ok({'mensagem': 'Excluído'})
+        except IntegrityError:
+            db.session.rollback()
+            msg = f'Não é possível excluir este(a) {tipo} pois ele(a) possui vínculos ativos (alunos, alocações, etc.) no sistema. Remova as dependências primeiro.'
+            return err(msg)
+        except Exception:
+            db.session.rollback()
+            return err('Erro interno ao excluir. Verifique o console do servidor.', 500)
+
+    return err('Item não encontrado ou sem permissão', 404)
+
+
+@api_bp.route('/api/editar/<tipo>/<int:id>', methods=['PUT'])
+@login_required
+def editar_item(tipo, id):
+    d = request.get_json()
+    if tipo == 'usuario':
+        i = db.session.get(Usuario, id)
+        i.login = d['login']
+        i.nome = d.get('nome')
+    elif tipo == 'professor':
+        i = db.session.get(Professor, id)
+        i.nome = d['nome']
+        i.cpf = d['cpf']
+        i.usuario.login = d['cpf']
+    db.session.commit()
+    return ok({'mensagem': 'Editado'})
+
+@api_bp.route('/api/alunos/<int:id>/reverter-transferencia', methods=['POST'])
+@login_required
+def reverter_transf(id):
+    a = db.session.get(Aluno, id)
+    a.situacao = 'cursando'
+    db.session.commit()
+    return ok({'mensagem': 'Revertido'})
+
+@api_bp.route('/api/planejamento/enviar', methods=['POST'])
+@api_bp.route('/planejamento/enviar', methods=['POST'])
+@login_required
+def enviar_plan():
+    f = request.files.get('arquivo')
+    fn = None
+    if f and allowed_file(f.filename):
+        fn = secure_filename(f.filename)
+        f.save(os.path.join(current_app.config['UPLOAD_FOLDER'], fn))
+    db.session.add(Planejamento(
+        professor_id=current_user.professor.id,
+        turma_id=request.form.get('turma_id'),
+        conteudo=request.form.get('conteudo'),
+        arquivo=fn
+    ))
+    db.session.commit()
+    return ok({'mensagem': 'Enviado'})
+
+@api_bp.route('/api/planejamento/<int:id>/arquivar', methods=['POST'])
+@login_required
+def arq_plan(id):
+    p = db.session.get(Planejamento, id)
+    if not p:
+        return err('Planejamento não encontrado', 404)
+    p.arquivado = not p.arquivado
+    db.session.commit()
+    return ok({'ok': True, 'arquivado': p.arquivado})
+
+
+@api_bp.route('/api/coordenacao/planejamento/<int:id>', methods=['POST'])
+@api_bp.route('/coordenacao/planejamento/<int:id>', methods=['POST'])
+@login_required
+def aval_plan(id):
+    p = db.session.get(Planejamento, id)
+    d = request.get_json()
+    p.status = d['status']
+    p.feedback_coordenacao = d.get('feedback')
+    db.session.commit()
+    return ok({'ok': True})
+
+@api_bp.route('/api/avisos', methods=['POST'])
+@api_bp.route('/avisos/novo', methods=['POST'])
+@login_required
+def criar_aviso_api():
+    d = request.get_json()
+    dest = d.get('escola_id') if current_user.papel in ['dirigente', 'secretaria'] and d.get('escola_id') != 'todos' else current_user.escola_id
+    db.session.add(Aviso(
+        titulo=d['titulo'],
+        conteudo=d['conteudo'],
+        autor_id=current_user.id,
+        escola_destino_id=int(dest) if dest else None
+    ))
+    db.session.commit()
+    return ok({'ok': True})

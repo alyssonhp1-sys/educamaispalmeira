@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import Modal from "./Modal.jsx";
+import { request, jsonBody } from "../api.js";
+
+export default function Layout({ user, onLogout, onUserUpdate, children }) {
+  const [senhaOpen, setSenhaOpen] = useState(false);
+  const [form, setForm] = useState({ senhaAtual: "", novaSenha: "", confirmarSenha: "" });
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  async function salvarSenha(e) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    try {
+      const data = await request("/api/auth/alterar-senha", { method: "POST", body: jsonBody(form) });
+      setMsg(data.mensagem);
+      setForm({ senhaAtual: "", novaSenha: "", confirmarSenha: "" });
+    } catch (ex) {
+      setErr(ex.message);
+    }
+  }
+
+  return (
+    <>
+      <nav className="navbar">
+        <div className="navbar-inner">
+          <Link className="brand" to="/">
+            <img src="/static/img/logo.png" alt="Logo" onError={(e) => { e.target.style.display = "none"; }} />
+            <span>EDUCA+ <span>PALMEIRA</span></span>
+          </Link>
+          <div className="nav-actions">
+            <div className="user-chip">
+              <small>Logado como</small>
+              <strong>{user?.login}</strong>
+            </div>
+            <button className="btn btn-light" title="Alterar senha" onClick={() => setSenhaOpen(true)}>
+              <i className="fas fa-cog" />
+            </button>
+            <button className="btn btn-outline-danger" title="Sair" onClick={onLogout}>
+              <i className="fas fa-sign-out-alt" />
+            </button>
+          </div>
+        </div>
+      </nav>
+      <div className="container">{children}</div>
+      <footer className="page-footer">© 2026 Secretaria Municipal de Educação</footer>
+      {senhaOpen && (
+        <Modal title="Segurança" onClose={() => setSenhaOpen(false)}>
+          <form onSubmit={salvarSenha}>
+            {err && <div className="alert alert-danger">{err}</div>}
+            {msg && <div className="alert alert-success">{msg}</div>}
+            <label className="label">Senha atual</label>
+            <input className="input field" type="password" value={form.senhaAtual} onChange={(e) => setForm({ ...form, senhaAtual: e.target.value })} required />
+            <label className="label">Nova senha</label>
+            <input className="input field" type="password" minLength={6} value={form.novaSenha} onChange={(e) => setForm({ ...form, novaSenha: e.target.value })} required />
+            <label className="label">Confirmar nova senha</label>
+            <input className="input field" type="password" minLength={6} value={form.confirmarSenha} onChange={(e) => setForm({ ...form, confirmarSenha: e.target.value })} required />
+            <div className="flex-end">
+              <button type="button" className="btn btn-outline" onClick={() => setSenhaOpen(false)}>Cancelar</button>
+              <button className="btn btn-primary" type="submit">Salvar</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

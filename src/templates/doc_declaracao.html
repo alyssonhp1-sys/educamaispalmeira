@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Declaração - {{ aluno.nome }}</title>
+    <style>
+        body { font-family: 'Times New Roman', serif; margin: 0; padding: 40px; line-height: 1.6; }
+        .header { text-align: center; margin-bottom: 50px; border-bottom: 1px solid #000; padding-bottom: 20px; }
+        .logo { width: 100px; }
+        .title { font-size: 18px; font-weight: bold; text-transform: uppercase; margin-bottom: 40px; text-align: center; }
+        .content { font-size: 14px; text-align: justify; margin-bottom: 60px; }
+        .footer { text-align: center; margin-top: 100px; }
+        .line { border-top: 1px solid #000; width: 300px; margin: 0 auto; padding-top: 5px; }
+        @media print { @page { margin: 2cm; } body { padding: 0; } .no-print { display: none; } }
+    </style>
+</head>
+<body onload="window.print()">
+    <div class="no-print" style="text-align:center; margin-bottom:20px;">
+        <button onclick="window.print()">IMPRIMIR</button>
+    </div>
+
+    <div class="header">
+        <img src="{{ url_for('static', filename='img/logo.png') }}" class="logo">
+        <h3>PREFEITURA MUNICIPAL DE PALMEIRA DO PIAUÍ</h3>
+        <h4>SECRETARIA MUNICIPAL DE EDUCAÇÃO</h4>
+        <p>{{ aluno.turma.escola.nome }} (INEP: {{ aluno.turma.escola.inep }})</p>
+    </div>
+
+    <div class="title">{{ titulo }}</div>
+
+    <div class="content">
+        <p>
+            Declaramos para os devidos fins que o(a) aluno(a) <strong>{{ aluno.nome }}</strong>, 
+            portador(a) do CPF e matrícula nº <strong>{{ aluno.cpf }}</strong>, 
+            
+            {% if tipo == 'cursando' %}
+                está regularmente matriculado(a) e frequentando o ano letivo de {{ aluno.turma.ano_letivo }}, 
+                na turma <strong>{{ aluno.turma.nome }}</strong> desta instituição de ensino.
+            {% else %}
+                <!-- TEXTO ATUALIZADO -->
+                concluiu com êxito o <strong>{{ aluno.turma.nome }}</strong> referente ao ano letivo de {{ aluno.turma.ano_letivo }}, 
+                estando apto(a) a prosseguir os seus estudos.
+            {% endif %}
+        </p>
+        <br>
+        <p style="text-align: right;">Palmeira do Piauí - PI, {{ data_hoje }}.</p>
+    </div>
+
+    <div class="footer">
+        <div class="line">Diretor(a) / Secretário(a) Escolar</div>
+        <small>Carimbo e Assinatura</small>
+    </div>
+</body>
+</html>
