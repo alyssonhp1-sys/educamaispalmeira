@@ -157,6 +157,8 @@ def api_dashboard():
         if not current_user.escola_id:
             return err("Escola não vinculada", 403)
         escola = current_user.escola
+        if not escola:
+            return err("Escola não encontrada", 404)
         todas = Turma.query.filter_by(escola_id=escola.id).all()
         professores = Professor.query.filter_by(escola_id=escola.id).all()
         disciplinas = Disciplina.query.all()
@@ -186,6 +188,8 @@ def api_dashboard():
     if papel == "coordenador_pedagogico":
         if not current_user.escola_id:
             return err("Escola não vinculada", 403)
+        if not current_user.escola:
+            return err("Escola não encontrada", 404)
         base = Planejamento.query.join(Turma).filter(Turma.escola_id == current_user.escola_id)
         ativ = base.filter(Planejamento.arquivado == False).order_by(Planejamento.data_envio.desc()).all()
         arq = base.filter(Planejamento.arquivado == True).order_by(Planejamento.data_envio.desc()).all()
@@ -210,17 +214,17 @@ def api_dashboard():
         base = Planejamento.query.filter_by(professor_id=current_user.professor.id)
         ativ = base.filter(Planejamento.arquivado == False).order_by(Planejamento.data_envio.desc()).all()
         arq = base.filter(Planejamento.arquivado == True).order_by(Planejamento.data_envio.desc()).all()
-        aloc = [a for a in current_user.professor.alocacoes if a.turma.status == "ativa"]
+        aloc = [a for a in current_user.professor.alocacoes if a.turma and a.turma.status == "ativa"]
         return ok({
             "precisaDefinirSenha": False,
             "usuario": user_payload(current_user),
             "painel": "professor",
-            "escolaNome": current_user.professor.escola.nome,
+            "escolaNome": current_user.professor.escola.nome if current_user.professor.escola else None,
             "alocacoes": [
                 {
                     "id": a.id,
                     "turmaId": a.turma_id,
-                    "turmaNome": a.turma.nome,
+                    "turmaNome": a.turma.nome if a.turma else None,
                     "disciplinaId": a.disciplina_id,
                     "disciplinaNome": a.disciplina.nome if a.disciplina else "Educação Infantil",
                 }
