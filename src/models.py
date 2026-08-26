@@ -47,6 +47,8 @@ class Turma(db.Model):
     
     escola_id = db.Column(db.Integer, db.ForeignKey('escola.id'), nullable=False)
     escola = db.relationship('Escola', backref=db.backref('turmas'))
+    # NULL = sem limite (turmas já existentes). Valor positivo limita vagas de alunos ativos.
+    capacidade = db.Column(db.Integer, nullable=True)
 
 class Disciplina(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -80,7 +82,8 @@ class Aluno(db.Model):
     rota_transporte = db.Column(db.String(100), nullable=True)
     nis_bolsa = db.Column(db.String(50), nullable=True)
     
-    situacao = db.Column(db.String(20), default='cursando')
+    # Cadastral: ativo | inativo | transferido. Não confundir com a situação acadêmica.
+    situacao = db.Column(db.String(20), default='ativo')
 
     # Escola de origem permanece mesmo se a turma for encerrada ou excluída.
     escola_id = db.Column(db.Integer, db.ForeignKey('escola.id'), nullable=True)
@@ -187,12 +190,24 @@ def ensure_schema():
     create_all() não adiciona colunas novas em tabelas antigas.
     """
     insp = inspect(db.engine)
-    if 'aluno' not in insp.get_table_names():
+    tabelas = insp.get_table_names()
+    if 'aluno' not in tabelas:
         return
     colunas = {c['name'] for c in insp.get_columns('aluno')}
     if 'escola_id' not in colunas:
         db.session.execute(text('ALTER TABLE aluno ADD COLUMN escola_id INTEGER'))
         db.session.commit()
+
+    if 'turma' in tabelas:
+        colunas_turma = {c['name'] for c in insp.get_columns('turma')}
+        if 'capacidade' not in colunas_turma:
+            db.session.execute(text('ALTER TABLE turma ADD COLUMN capacidade INTEGER'))
+            db.session.commit()
+
+    Aluno.query.filter(Aluno.situacao == 'cursando').update(
+        {Aluno.situacao: 'ativo'}, synchronize_session=False
+    )
+    db.session.commit()
 
     pendentes = Aluno.query.filter(Aluno.escola_id.is_(None)).all()
     if not pendentes:

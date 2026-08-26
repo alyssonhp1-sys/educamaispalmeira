@@ -66,6 +66,7 @@ class Erros500Test(unittest.TestCase):
             "nome": "Aluno Sem Documento",
             "cpf": cpf,
             "turma_id": turma_id,
+            "nome_mae": "Mãe Documento",
         })
         aluno_id = _json(resp)[0]["id"]
         return turma_id, disc_id, aluno_id

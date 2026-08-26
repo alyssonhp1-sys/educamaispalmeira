@@ -69,6 +69,7 @@ class IntegridadeAlunosTest(unittest.TestCase):
             "nome": "Aluno Preservado Exclusao",
             "cpf": cpf,
             "turma_id": turma_id,
+            "nome_mae": "Mãe Preservada",
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
         aluno_id = _json(resp)[0]["id"]
@@ -109,6 +110,7 @@ class IntegridadeAlunosTest(unittest.TestCase):
             "nome": "Aluno Encerramento",
             "cpf": cpf,
             "turma_id": turma_id,
+            "nome_mae": "Mãe Encerramento",
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
         aluno_id = _json(resp)[0]["id"]
@@ -176,6 +178,7 @@ class IntegridadeAlunosTest(unittest.TestCase):
             "nome": "Aluno da Escola",
             "cpf": "99988877766",
             "turma_id": turma_id,
+            "nome_mae": "Mãe da Escola",
         })
 
         self._login("admin", "admin123")

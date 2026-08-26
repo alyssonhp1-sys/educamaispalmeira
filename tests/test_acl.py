@@ -102,6 +102,7 @@ class AutorizacaoAclTest(unittest.TestCase):
             "nome": "Aluno Alpha UniqueACL",
             "cpf": "61033333333",
             "turma_id": cls.turma_a,
+            "nome_mae": "Mãe Alpha",
         })
         cls.aluno_a = _json(resp)[0]["id"]
         resp = client.post("/api/alocacoes", json={
@@ -121,6 +122,7 @@ class AutorizacaoAclTest(unittest.TestCase):
             "nome": "Aluno Beta UniqueACL",
             "cpf": "61044444444",
             "turma_id": cls.turma_b,
+            "nome_mae": "Mãe Beta",
         })
         cls.aluno_b = _json(resp)[0]["id"]
         resp = client.post("/api/alocacoes", json={

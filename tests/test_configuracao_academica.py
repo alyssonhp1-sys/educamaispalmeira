@@ -123,6 +123,7 @@ class ConfiguracaoAcademicaTest(unittest.TestCase):
             "nome": "Aluno Media Seis Cinco",
             "cpf": "81033333333",
             "turma_id": cls.turma_id,
+            "nome_mae": "Mãe Config",
         })
         cls.aluno_id = _json(resp)[0]["id"]
         resp = client.post("/api/alocacoes", json={

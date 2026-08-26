@@ -175,7 +175,7 @@ class NotasHttpTest(unittest.TestCase):
         disc_id = dash["disciplinas"][0]["id"]
         prof_id = dash["professores"][0]["id"]
         resp = self.client.post("/api/alunos", json={
-            "nome": "Aluno Notas", "cpf": cpf_aluno, "turma_id": turma_id,
+            "nome": "Aluno Notas", "cpf": cpf_aluno, "turma_id": turma_id, "nome_mae": "Mãe Notas",
         })
         aluno_id = _json(resp)[0]["id"]
         self.client.post("/api/alocacoes", json={

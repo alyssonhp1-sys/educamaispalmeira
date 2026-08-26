@@ -4,6 +4,7 @@ from src import db
 from src.http import ok, err
 from src import authz
 from src.notas import media_minima_vigente
+from src.alunos import ocupantes_ativos
 from src.models import (
     Escola, Professor, Usuario, Aluno, Aviso, Turma, Planejamento,
     Disciplina, alunos_da_escola,
@@ -34,7 +35,8 @@ def turma_payload(turma, incluir_alunos=False):
         "etapaEnsino": turma.etapa_ensino,
         "escolaId": turma.escola_id,
         "escolaNome": turma.escola.nome if turma.escola else None,
-        "qtdAlunos": len(turma.alunos),
+        "qtdAlunos": ocupantes_ativos(turma),
+        "capacidade": turma.capacidade,
         "alocacoes": [
             {
                 "id": a.id,
@@ -47,7 +49,10 @@ def turma_payload(turma, incluir_alunos=False):
         ],
     }
     if incluir_alunos:
-        item["alunos"] = [aluno_payload(a) for a in turma.alunos]
+        item["alunos"] = [
+            aluno_payload(a) for a in turma.alunos
+            if (a.situacao or "").lower() != "inativo"
+        ]
     return item
 
 
@@ -61,8 +66,17 @@ def aluno_payload(aluno):
         "turmaNome": aluno.turma.nome if aluno.turma else None,
         "escolaId": aluno.escola_id,
         "dataNascimento": aluno.data_nascimento.isoformat() if aluno.data_nascimento else None,
+        "localNascimento": aluno.local_nascimento,
         "endereco": aluno.endereco,
         "telefone": aluno.telefone,
+        "nomeMae": aluno.nome_mae,
+        "profMae": aluno.prof_mae,
+        "nomePai": aluno.nome_pai,
+        "profPai": aluno.prof_pai,
+        "temAlergia": aluno.tem_alergia,
+        "temDeficiencia": aluno.tem_deficiencia,
+        "rotaTransporte": aluno.rota_transporte,
+        "nisBolsa": aluno.nis_bolsa,
     }
 
 

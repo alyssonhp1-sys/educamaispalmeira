@@ -104,6 +104,16 @@ def pode_matricular(user, turma):
     return True
 
 
+def pode_enturmar(user, aluno, turma):
+    if not aluno or not turma:
+        return False
+    if escola_do_aluno(aluno) != turma.escola_id:
+        return False
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == turma.escola_id
+
+
 def pode_criar_turma(user):
     return gestor(user) and bool(user.escola_id)
 

@@ -7,12 +7,41 @@ from src import authz
 from src.passwords import hash_senha_inicial, verificar_senha
 from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.notas import calcular_notas_aluno, validar_nota_0_a_10, garantir_configuracao_padrao, payload_configuracao
+from src.alunos import (
+    SITUACAO_ATIVO, SITUACAO_INATIVO,
+    aplicar_ficha, aluno_com_cpf, aluno_esta_ativo, cpf_valido, normalizar_cpf,
+    parse_capacidade, tem_responsavel, turma_lotada,
+)
+from src.routes.spa import aluno_payload
 from src.utils import allowed_file
 import os, json
 from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 
 api_bp = Blueprint('api', __name__)
+
+
+def _escopo_alunos():
+    query = Aluno.query.outerjoin(Turma, Aluno.turma_id == Turma.id)
+    if authz.gestor(current_user) or authz.coordenador(current_user):
+        query = query.filter(
+            (Aluno.escola_id == current_user.escola_id) | (Turma.escola_id == current_user.escola_id)
+        )
+    elif authz.professor(current_user):
+        turmas_ids = authz.ids_turmas_alocadas(current_user)
+        if not turmas_ids:
+            return None
+        query = query.filter(Aluno.turma_id.in_(turmas_ids))
+    elif not authz.municipal(current_user):
+        return None
+    return query
+
+
+def _aluno_busca_item(aluno):
+    item = aluno_payload(aluno)
+    item["turma"] = aluno.turma.nome if aluno.turma else "Sem Turma"
+    return item
+
 
 # --- NOVA ROTA: BUSCA INTELIGENTE DE ALUNOS (CORRIGIDA) ---
 @api_bp.route('/api/alunos/busca', methods=['GET'])
@@ -22,27 +51,41 @@ def buscar_alunos():
     if not termo or len(termo) < 2:
         return ok([])
 
-    query = Aluno.query.outerjoin(Turma, Aluno.turma_id == Turma.id)
-
-    if authz.gestor(current_user) or authz.coordenador(current_user):
-        query = query.filter(
-            (Aluno.escola_id == current_user.escola_id) | (Turma.escola_id == current_user.escola_id)
-        )
-    elif authz.professor(current_user):
-        turmas_ids = authz.ids_turmas_alocadas(current_user)
-        if not turmas_ids:
-            return ok([])
-        query = query.filter(Aluno.turma_id.in_(turmas_ids))
-    elif not authz.municipal(current_user):
+    query = _escopo_alunos()
+    if query is None:
         return ok([])
-    
-    # 2. Busca por nome ou CPF (case insensitive)
+
     alunos = query.filter(
         (Aluno.nome.ilike(f'%{termo}%')) | (Aluno.cpf.ilike(f'%{termo}%'))
-    ).distinct().limit(10).all()
+    ).distinct().limit(20).all()
+    return ok([_aluno_busca_item(a) for a in alunos])
 
-    # Retorna lista formatada, incluindo o nome da turma
-    return ok([{'id': a.id, 'nome': a.nome, 'cpf': a.cpf, 'turma': a.turma.nome if a.turma else 'Sem Turma'} for a in alunos])
+
+@api_bp.route('/api/alunos', methods=['GET'])
+@login_required
+def listar_alunos():
+    query = _escopo_alunos()
+    if query is None:
+        return authz.recusa()
+    termo = (request.args.get('q') or '').strip()
+    situacao = (request.args.get('situacao') or '').strip().lower()
+    sem_turma = (request.args.get('sem_turma') or '').lower() in ('1', 'true', 'sim')
+    if termo:
+        query = query.filter(
+            (Aluno.nome.ilike(f'%{termo}%')) | (Aluno.cpf.ilike(f'%{termo}%'))
+        )
+    if situacao:
+        if situacao == SITUACAO_ATIVO:
+            query = query.filter(Aluno.situacao.in_(('ativo', 'cursando')))
+        else:
+            query = query.filter(Aluno.situacao == situacao)
+    if sem_turma:
+        query = query.filter(Aluno.turma_id.is_(None))
+        if not situacao:
+            query = query.filter(Aluno.situacao.in_(('ativo', 'cursando')))
+    alunos = query.distinct().order_by(Aluno.nome).all()
+    return ok([_aluno_busca_item(a) for a in alunos])
+
 
 # --- ESCOLAS ---
 @api_bp.route('/api/escolas', methods=['POST'])
@@ -123,11 +166,15 @@ def api_criar_turma():
         return authz.recusa()
     
     etapa = d.get('etapa', 'fundamental')
+    capacidade, erro_cap = parse_capacidade(d.get('capacidade'))
+    if erro_cap:
+        return err(erro_cap)
     db.session.add(Turma(
-        nome=d['nome'], 
-        ano_letivo=d['ano_letivo'], 
+        nome=d['nome'],
+        ano_letivo=d['ano_letivo'],
         escola_id=current_user.escola_id,
-        etapa_ensino=etapa
+        etapa_ensino=etapa,
+        capacidade=capacidade,
     ))
     db.session.commit()
     return ok({'mensagem': 'Turma criada!'})
@@ -392,33 +439,117 @@ def matricular_aluno():
         return err('JSON inválido ou ausente')
     if not d.get('nome') or not d.get('cpf'):
         return err('Nome e CPF são obrigatórios')
-    if Aluno.query.filter_by(cpf=d['cpf']).first():
-        return err('Existe')
-    try:
-        dn = datetime.strptime(d['data_nascimento'], '%Y-%m-%d').date()
-    except Exception:
-        dn = None
+    cpf = normalizar_cpf(d.get('cpf'))
+    if not cpf_valido(cpf):
+        return err('CPF inválido. Informe 11 dígitos.')
+    if aluno_com_cpf(cpf):
+        return err('Já existe um aluno com este CPF.')
+    if not tem_responsavel(d):
+        return err('Informe pelo menos um responsável legal (mãe ou pai).')
     turma = None
     if d.get('turma_id'):
         turma = db.session.get(Turma, d.get('turma_id'))
         if not turma:
             return err('Turma não encontrada', 404)
+        if turma.status != 'ativa':
+            return err('Só é possível enturmar em turma ativa.')
     if not authz.pode_matricular(current_user, turma):
         return authz.recusa()
+    if turma and turma_lotada(turma):
+        return err('Turma sem vagas. Capacidade máxima atingida.')
     escola_id = turma.escola_id if turma else current_user.escola_id
     novo_aluno = Aluno(
-        nome=d['nome'], cpf=d['cpf'], turma_id=turma.id if turma else None,
+        situacao=SITUACAO_ATIVO,
+        turma_id=turma.id if turma else None,
         escola_id=escola_id,
-        data_nascimento=dn, local_nascimento=d.get('local_nascimento'),
-        endereco=d.get('endereco'), telefone=d.get('telefone'),
-        nome_mae=d.get('nome_mae'), prof_mae=d.get('prof_mae'),
-        nome_pai=d.get('nome_pai'), prof_pai=d.get('prof_pai'),
-        tem_alergia=d.get('alergia_detalhe'), tem_deficiencia=d.get('deficiencia_detalhe'),
-        rota_transporte=d.get('rota_transporte'), nis_bolsa=d.get('nis_bolsa')
     )
+    aplicar_ficha(novo_aluno, d)
+    novo_aluno.cpf = cpf
     db.session.add(novo_aluno)
     db.session.commit()
     return ok({'mensagem': 'Matriculado!', 'id': novo_aluno.id})
+
+
+@api_bp.route('/api/alunos/<int:id>', methods=['GET'])
+@login_required
+def api_get_aluno(id):
+    aluno = db.session.get(Aluno, id)
+    if not aluno:
+        return err('Aluno não encontrado', 404)
+    if not authz.pode_ver_aluno(current_user, aluno):
+        return authz.recusa()
+    return ok(aluno_payload(aluno))
+
+
+@api_bp.route('/api/alunos/<int:id>', methods=['PUT'])
+@login_required
+def api_editar_aluno(id):
+    aluno = db.session.get(Aluno, id)
+    if not aluno:
+        return err('Aluno não encontrado', 404)
+    if not authz.pode_gerir_aluno(current_user, aluno):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err('JSON inválido ou ausente')
+    if not d.get('nome') or not d.get('cpf'):
+        return err('Nome e CPF são obrigatórios')
+    cpf = normalizar_cpf(d.get('cpf'))
+    if not cpf_valido(cpf):
+        return err('CPF inválido. Informe 11 dígitos.')
+    if aluno_com_cpf(cpf, ignorar_id=aluno.id):
+        return err('Já existe um aluno com este CPF.')
+    if not tem_responsavel(d, aluno):
+        return err('Informe pelo menos um responsável legal (mãe ou pai).')
+    aplicar_ficha(aluno, d)
+    aluno.cpf = cpf
+    db.session.commit()
+    return ok({'mensagem': 'Dados do aluno atualizados.', 'id': aluno.id, **aluno_payload(aluno)})
+
+
+@api_bp.route('/api/alunos/<int:id>/inativar', methods=['POST'])
+@login_required
+def api_inativar_aluno(id):
+    aluno = db.session.get(Aluno, id)
+    if not aluno:
+        return err('Aluno não encontrado', 404)
+    if not authz.pode_gerir_aluno(current_user, aluno):
+        return authz.recusa()
+    aluno.situacao = SITUACAO_INATIVO
+    aluno.turma_id = None
+    db.session.commit()
+    return ok({'mensagem': 'Aluno inativado. O registro, o CPF, as notas e o histórico foram preservados.', 'id': aluno.id})
+
+
+@api_bp.route('/api/alunos/<int:id>/enturmar', methods=['POST'])
+@login_required
+def api_enturmar_aluno(id):
+    aluno = db.session.get(Aluno, id)
+    if not aluno:
+        return err('Aluno não encontrado', 404)
+    d = read_json_dict()
+    if d is None:
+        return err('JSON inválido ou ausente')
+    turma = db.session.get(Turma, d.get('turma_id'))
+    if not turma:
+        return err('Turma não encontrada', 404)
+    if not authz.pode_enturmar(current_user, aluno, turma):
+        return authz.recusa()
+    if not aluno_esta_ativo(aluno):
+        return err('Somente aluno ativo pode ser enturmado.')
+    if aluno.turma_id:
+        return err('Este aluno já está em uma turma. Encerre ou remova o vínculo atual antes de uma nova enturmação.')
+    if turma.status != 'ativa':
+        return err('Só é possível enturmar em turma ativa.')
+    if authz.escola_do_aluno(aluno) != turma.escola_id:
+        return err('Aluno e turma devem pertencer à mesma escola.')
+    if turma_lotada(turma):
+        return err('Turma sem vagas. Capacidade máxima atingida.')
+    aluno.turma_id = turma.id
+    if not aluno.escola_id:
+        aluno.escola_id = turma.escola_id
+    db.session.commit()
+    return ok({'mensagem': 'Aluno enturmado.', 'id': aluno.id, 'turmaId': turma.id})
 
 @api_bp.route('/api/alocacoes', methods=['POST'])
 @login_required
@@ -560,7 +691,7 @@ def reverter_transf(id):
         return err('Aluno não encontrado', 404)
     if not authz.pode_reverter_transferencia(current_user, a):
         return authz.recusa()
-    a.situacao = 'cursando'
+    a.situacao = 'ativo'
     db.session.commit()
     return ok({'mensagem': 'Revertido'})
 
