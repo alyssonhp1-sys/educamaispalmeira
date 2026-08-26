@@ -5,8 +5,20 @@ from src import db
 from src.http import ok, err, read_json_dict
 from src import authz
 from src.passwords import hash_senha_inicial, verificar_senha
-from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
+from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, RegistroFrequencia, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.notas import calcular_notas_aluno, validar_nota_0_a_10, garantir_configuracao_padrao, payload_configuracao
+from src.frequencia import (
+    FALTA,
+    PRESENTE,
+    alunos_ativos_da_turma,
+    alocacao_do_professor,
+    disciplina_armazenada,
+    normalizar_bimestre,
+    normalizar_situacao,
+    parse_data_chamada,
+    query_chamada,
+    registro_do_dia,
+)
 from src.alunos import (
     SITUACAO_ATIVO, SITUACAO_INATIVO,
     aplicar_ficha, aluno_com_cpf, aluno_esta_ativo, cpf_valido, normalizar_cpf,
@@ -344,6 +356,129 @@ def api_monitoramento(turma_id, disciplina_id):
             })
             
     return ok(res)
+
+
+def _payload_chamada(turma, disciplina, disc_store, data, bimestre, pode_editar):
+    registros = {r.aluno_id: r for r in query_chamada(turma.id, disc_store, data=data).all()}
+    alunos = []
+    presentes = 0
+    faltosos = 0
+    for aluno in sorted(alunos_ativos_da_turma(turma), key=lambda a: (a.nome or "").lower()):
+        reg = registros.get(aluno.id)
+        situacao = (reg.situacao if reg else PRESENTE)
+        if situacao == FALTA:
+            faltosos += 1
+        else:
+            presentes += 1
+        alunos.append({"id": aluno.id, "nome": aluno.nome, "situacao": situacao})
+    return {
+        "data": data.isoformat(),
+        "bimestre": bimestre,
+        "turmaId": turma.id,
+        "turmaNome": turma.nome,
+        "disciplinaId": disc_store,
+        "disciplinaNome": disciplina.nome if disciplina else ("Educação Infantil" if turma.etapa_ensino == "infantil" else None),
+        "salva": bool(registros),
+        "presentes": presentes,
+        "faltosos": faltosos,
+        "podeEditar": pode_editar,
+        "alunos": alunos,
+    }
+
+
+@api_bp.route("/api/turmas/<int:turma_id>/disciplinas/<int:disciplina_id>/chamada", methods=["GET", "POST"])
+@login_required
+def api_chamada(turma_id, disciplina_id):
+    turma = db.session.get(Turma, turma_id)
+    if not turma:
+        return err("Turma não encontrada", 404)
+    if turma.etapa_ensino != "infantil":
+        if not disciplina_id:
+            return err("Informe a disciplina")
+        disciplina = db.session.get(Disciplina, disciplina_id)
+        if not disciplina:
+            return err("Disciplina não encontrada", 404)
+    else:
+        disciplina = db.session.get(Disciplina, disciplina_id) if disciplina_id else None
+
+    if request.method == "GET":
+        if not authz.pode_ver_chamada(current_user, turma, disciplina_id or None):
+            return authz.recusa()
+        data = parse_data_chamada(request.args.get("data"))
+        bimestre = normalizar_bimestre(request.args.get("bimestre") or 1)
+        if not data:
+            return err("Informe a data da aula (AAAA-MM-DD)")
+        if not bimestre:
+            return err("Informe o bimestre (1 a 4)")
+        disc_store = disciplina_armazenada(turma, disciplina_id)
+        pode_editar = authz.pode_lancar_chamada(current_user, turma, disciplina_id or None)
+        return ok(_payload_chamada(turma, disciplina, disc_store, data, bimestre, pode_editar))
+
+    if not authz.pode_lancar_chamada(current_user, turma, disciplina_id or None):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err("JSON inválido ou ausente")
+    data = parse_data_chamada(d.get("data"))
+    bimestre = normalizar_bimestre(d.get("bimestre"))
+    if not data:
+        return err("Informe a data da aula (AAAA-MM-DD)")
+    if not bimestre:
+        return err("Informe o bimestre (1 a 4)")
+    lancamentos = d.get("lancamentos")
+    if not isinstance(lancamentos, list) or not lancamentos:
+        return err("Envie a lista de alunos da chamada")
+
+    ativos = {a.id: a for a in alunos_ativos_da_turma(turma)}
+    disc_store = disciplina_armazenada(turma, disciplina_id)
+    professor = getattr(current_user, "professor", None)
+    aloc = alocacao_do_professor(professor.id, turma, disc_store) if professor else None
+
+    vistos = set()
+    normalizados = []
+    for item in lancamentos:
+        if not isinstance(item, dict):
+            return err("Cada lançamento deve ser um objeto JSON")
+        try:
+            aluno_id = int(item.get("aluno_id"))
+        except (TypeError, ValueError):
+            return err("Aluno inválido na chamada")
+        if aluno_id in vistos:
+            continue
+        vistos.add(aluno_id)
+        aluno = ativos.get(aluno_id)
+        if not aluno:
+            return err("Aluno inativo ou fora desta turma não entra na chamada")
+        situacao = normalizar_situacao(item.get("situacao"))
+        if not situacao:
+            return err("Situação inválida. Use PRESENTE ou FALTA.")
+        normalizados.append((aluno, situacao))
+
+    for aluno, situacao in normalizados:
+        existente = registro_do_dia(aluno.id, turma.id, disc_store, data)
+        if existente:
+            existente.situacao = situacao
+            existente.bimestre = bimestre
+            if professor:
+                existente.professor_id = professor.id
+            if aloc:
+                existente.alocacao_id = aloc.id
+        else:
+            db.session.add(RegistroFrequencia(
+                aluno_id=aluno.id,
+                turma_id=turma.id,
+                disciplina_id=disc_store,
+                professor_id=professor.id if professor else None,
+                alocacao_id=aloc.id if aloc else None,
+                data=data,
+                bimestre=bimestre,
+                situacao=situacao,
+            ))
+    db.session.commit()
+    pode_editar = authz.pode_lancar_chamada(current_user, turma, disciplina_id or None)
+    payload = _payload_chamada(turma, disciplina, disc_store, data, bimestre, pode_editar)
+    payload["mensagem"] = "Chamada salva."
+    return ok(payload)
 
 # --- CADASTROS E OPERAÇÕES GERAIS ---
 

@@ -203,9 +203,9 @@ class DiarioPlanejamentoIndicadoresTest(unittest.TestCase):
 
     def test_07_documentos_e_relatorio_do_professor_alocado(self):
         self._login(self.cpf_prof)
-        self.assertEqual(self.client.get(f"/documentos/boletim/{self.aluno_id}").status_code, 200)
-        self.assertEqual(self.client.get(f"/documentos/declaracao/cursando/{self.aluno_id}").status_code, 200)
-        self.assertEqual(self.client.get(f"/documentos/comprovante-matricula/{self.aluno_id}").status_code, 200)
+        self.assertEqual(self.client.get(f"/documentos/boletim/{self.aluno_id}").status_code, 403)
+        self.assertEqual(self.client.get(f"/documentos/declaracao/cursando/{self.aluno_id}").status_code, 403)
+        self.assertEqual(self.client.get(f"/documentos/comprovante-matricula/{self.aluno_id}").status_code, 403)
         self.assertEqual(
             self.client.get(f"/relatorio/turma/{self.turma_id}/disciplina/{self.mat}").status_code, 200
         )

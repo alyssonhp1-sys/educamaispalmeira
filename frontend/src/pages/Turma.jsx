@@ -16,6 +16,222 @@ function emptyRow() {
   return { notas: {}, faltas: {}, transferido: false };
 }
 
+function hojeISO() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function ChamadaPanel({ painel, discId }) {
+  const { turma, podeChamada } = painel;
+  const infantil = turma.etapaEnsino === "infantil";
+  const discOk = infantil || !!discId;
+  const discPath = infantil ? 0 : discId;
+  const [data, setData] = useState(hojeISO);
+  const [bimestre, setBimestre] = useState("1");
+  const [alunos, setAlunos] = useState([]);
+  const [salva, setSalva] = useState(false);
+  const [presentes, setPresentes] = useState(0);
+  const [faltosos, setFaltosos] = useState(0);
+  const [discNome, setDiscNome] = useState("");
+  const [msg, setMsg] = useState("");
+  const [erro, setErro] = useState("");
+
+  function aplicar(payload) {
+    const lista = payload.alunos || [];
+    setAlunos(lista);
+    setSalva(!!payload.salva);
+    setPresentes(payload.presentes ?? lista.filter((a) => a.situacao !== "FALTA").length);
+    setFaltosos(payload.faltosos ?? lista.filter((a) => a.situacao === "FALTA").length);
+    setDiscNome(payload.disciplinaNome || "");
+  }
+
+  async function carregar(dataAula, bim) {
+    if (!discOk) return;
+    setMsg("");
+    setErro("");
+    try {
+      const payload = await request(`/api/turmas/${turma.id}/disciplinas/${discPath}/chamada?data=${dataAula}&bimestre=${bim}`);
+      aplicar(payload);
+    } catch (e) {
+      setErro(e.message || "Não foi possível abrir a chamada.");
+      setAlunos([]);
+      setSalva(false);
+    }
+  }
+
+  useEffect(() => {
+    if (discOk) carregar(data, bimestre);
+    else {
+      setAlunos([]);
+      setSalva(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discPath, data, bimestre, turma.id]);
+
+  function setSit(id, situacao) {
+    const next = alunos.map((a) => (a.id === id ? { ...a, situacao } : a));
+    setAlunos(next);
+    setPresentes(next.filter((a) => a.situacao === "PRESENTE").length);
+    setFaltosos(next.filter((a) => a.situacao === "FALTA").length);
+  }
+
+  function marcarTodosPresentes() {
+    const next = alunos.map((a) => ({ ...a, situacao: "PRESENTE" }));
+    setAlunos(next);
+    setPresentes(next.length);
+    setFaltosos(0);
+  }
+
+  async function salvar() {
+    if (!podeChamada) return setErro("Somente o professor alocado registra a chamada.");
+    setErro("");
+    try {
+      const payload = await request(`/api/turmas/${turma.id}/disciplinas/${discPath}/chamada`, {
+        method: "POST",
+        body: jsonBody({
+          data,
+          bimestre: Number(bimestre),
+          lancamentos: alunos.map((a) => ({ aluno_id: a.id, situacao: a.situacao })),
+        }),
+      });
+      aplicar(payload);
+      setMsg("Chamada salva. Você pode reabrir esta data e corrigir.");
+    } catch (e) {
+      setErro(e.message || "Não foi possível salvar a chamada.");
+    }
+  }
+
+  return (
+    <div className="card-body">
+      {msg && <div className="alert alert-success">{msg}</div>}
+      {erro && <div className="alert alert-danger">{erro}</div>}
+      {!discOk && <p className="muted">Selecione a disciplina para fazer a chamada.</p>}
+      {discOk && (
+        <>
+          <div className="grid grid-3 mb">
+            <div>
+              <label className="label">Data da aula</label>
+              <input className="input" type="date" value={data} onChange={(e) => setData(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Bimestre</label>
+              <select className="input" value={bimestre} onChange={(e) => setBimestre(e.target.value)}>
+                <option value="1">1º bimestre</option>
+                <option value="2">2º bimestre</option>
+                <option value="3">3º bimestre</option>
+                <option value="4">4º bimestre</option>
+              </select>
+            </div>
+            {podeChamada && (
+              <div style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn btn-outline" onClick={marcarTodosPresentes}>Marcar todos presentes</button>
+                <button type="button" className="btn btn-success" onClick={salvar} disabled={!alunos.length}><i className="fas fa-save" /> Salvar chamada</button>
+              </div>
+            )}
+          </div>
+          <div className="chamada-meta mb">
+            <span><strong>Data:</strong> {data}</span>
+            <span><strong>Turma:</strong> {turma.nome}</span>
+            <span><strong>Disciplina:</strong> {discNome || (infantil ? "Educação Infantil" : "—")}</span>
+            <span><strong>Presentes:</strong> {presentes}</span>
+            <span><strong>Faltosos:</strong> {faltosos}</span>
+            <span className={`badge ${salva ? "badge-ok" : "badge-warn"}`}>{salva ? "Chamada salva" : "Chamada não salva"}</span>
+          </div>
+          <p className="muted">Todos começam como presente. Marque apenas as faltas, ou use o botão acima.</p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Aluno</th>
+                  <th>Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {alunos.map((a) => (
+                  <tr key={a.id}>
+                    <td><strong>{a.nome}</strong></td>
+                    <td>
+                      <div className="sit-toggle">
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${a.situacao === "PRESENTE" ? "btn-success" : "btn-outline"}`}
+                          disabled={!podeChamada}
+                          onClick={() => setSit(a.id, "PRESENTE")}
+                        >
+                          Presente
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${a.situacao === "FALTA" ? "btn-danger" : "btn-outline"}`}
+                          disabled={!podeChamada}
+                          onClick={() => setSit(a.id, "FALTA")}
+                        >
+                          Falta
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {!alunos.length && (
+                  <tr><td colSpan="2"><div className="empty-state">Nenhum aluno ativo nesta turma.</div></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function DocumentosTurma({ painel, discId }) {
+  const { turma, docsAdministrativos, docsParecer, docsRendimento } = painel;
+  const discNome = (painel.disciplinas || []).find((d) => String(d.id) === String(discId))?.nome;
+  return (
+    <div className="card-body">
+      <p className="muted">Documentos oficiais em HTML para impressão.</p>
+      {docsRendimento && (
+        <div className="flex mb" style={{ flexWrap: "wrap" }}>
+          <button
+            className="btn btn-primary"
+            disabled={!discId}
+            onClick={() => window.open(`/relatorio/turma/${turma.id}/disciplina/${discId}`, "_blank")}
+          >
+            Ficha de rendimento da turma{discNome ? ` — ${discNome}` : ""}
+          </button>
+        </div>
+      )}
+      {docsRendimento && !discId && <p className="muted">Selecione a disciplina para emitir a ficha de rendimento.</p>}
+      {(docsAdministrativos || docsParecer) && (
+        <table>
+          <thead><tr><th>Aluno</th><th></th></tr></thead>
+          <tbody>
+            {turma.alunos.map((a) => (
+              <tr key={a.id}>
+                <td>{a.nome}</td>
+                <td className="row-actions">
+                  {docsAdministrativos && (
+                    <>
+                      <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha de matrícula</button>
+                    </>
+                  )}
+                  {docsParecer && (
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/parecer/${a.id}`, "_blank")}>Parecer</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function RowStatus({ situacao }) {
   const cls = situacao === "APROVADO" ? "aprovado"
     : situacao === "REPROVADO" ? "reprovado"
@@ -33,17 +249,18 @@ function GradeCell({ value, disabled, cls, onChange }) {
   );
 }
 
-function DiarioFundamental({ painel, aba, setAba }) {
-  const { podeEditar, isCoord, disciplinas, turma, mediaMinima } = painel;
+function DiarioFundamental({ painel, aba, setAba, discInicial }) {
+  const { podeEditar, isCoord, disciplinas, turma, mediaMinima, podeChamada } = painel;
   const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : mediaMinima;
-  const [discId, setDiscId] = useState("");
+  const [discId, setDiscId] = useState(discInicial || "");
   const [rows, setRows] = useState({});
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
 
   useEffect(() => {
-    if (disciplinas.length === 1) {
-      carregar(String(disciplinas[0].id));
+    const wanted = discInicial || (disciplinas.length === 1 ? String(disciplinas[0].id) : "");
+    if (wanted) {
+      carregar(String(wanted));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -138,6 +355,9 @@ function DiarioFundamental({ painel, aba, setAba }) {
   }
 
   const discNome = disciplinas.find((d) => String(d.id) === String(discId))?.nome;
+  const tabs = podeChamada
+    ? [["notas", "Notas"], ["chamada", "Chamada"], ["documentos", "Documentos"]]
+    : [["notas", "Notas"], ["frequencia", "Frequência"], ["documentos", "Documentos"]];
 
   return (
     <>
@@ -147,7 +367,7 @@ function DiarioFundamental({ painel, aba, setAba }) {
           {disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
         </select>
         <div className="tabs" style={{ margin: 0 }}>
-          {[["notas", "Notas"], ["frequencia", "Frequência"], ["documentos", "Documentos"]].map(([k, l]) => (
+          {tabs.map(([k, l]) => (
             <button key={k} className={`tab ${aba === k ? "active" : ""}`} onClick={() => setAba(k)}>{l}</button>
           ))}
         </div>
@@ -158,8 +378,7 @@ function DiarioFundamental({ painel, aba, setAba }) {
       {aba === "frequencia" && (
         <div className="card-body">
           <div className="alert alert-info">
-            Lançamento de <strong>faltas bimestrais</strong> desta disciplina (total no período).
-            A chamada diária prevista no RF04 permanece como <strong>pendência de escopo</strong> — não exige redesenho do banco nesta entrega.
+            Totais de faltas bimestrais legados. Quando houver chamada diária no bimestre, o total oficial do boletim usa a soma das faltas da chamada, sem apagar estes registros.
           </div>
           {!discId && <p className="muted">Selecione a disciplina para lançar ou consultar as faltas. Somente o professor alocado pode alterar.</p>}
           {!!discId && (
@@ -216,34 +435,10 @@ function DiarioFundamental({ painel, aba, setAba }) {
         </div>
       )}
 
+      {aba === "chamada" && <ChamadaPanel painel={painel} discId={discId} />}
+
       {aba === "documentos" && (
-        <div className="card-body">
-          <p className="muted">Documentos oficiais já existentes, em HTML para impressão. Selecione a disciplina para o relatório da turma.</p>
-          <div className="flex mb" style={{ flexWrap: "wrap" }}>
-            <button
-              className="btn btn-primary"
-              disabled={!discId}
-              onClick={() => window.open(`/relatorio/turma/${turma.id}/disciplina/${discId}`, "_blank")}
-            >
-              Relatório da turma por disciplina
-            </button>
-          </div>
-          <table>
-            <thead><tr><th>Aluno</th><th></th></tr></thead>
-            <tbody>
-              {turma.alunos.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.nome}</td>
-                  <td className="row-actions">
-                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>
-                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>
-                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha de matrícula</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DocumentosTurma painel={painel} discId={discId} />
       )}
 
       {aba === "notas" && (
@@ -327,8 +522,8 @@ function DiarioFundamental({ painel, aba, setAba }) {
   );
 }
 
-function DiarioInfantil({ painel }) {
-  const { podeEditar, turma } = painel;
+function DiarioInfantil({ painel, aba, setAba }) {
+  const { podeEditar, turma, podeChamada } = painel;
   const [eixo, setEixo] = useState("");
   const [bim, setBim] = useState("1");
   const [rows, setRows] = useState({});
@@ -369,12 +564,29 @@ function DiarioInfantil({ painel }) {
     }
   }
 
+  const tabs = [];
+  tabs.push(["pareceres", "Pareceres"]);
+  if (podeChamada) tabs.push(["chamada", "Chamada"]);
+  if (painel.docsAdministrativos) tabs.push(["documentos", "Documentos"]);
+  const abaAtual = aba === "notas" ? "pareceres" : aba;
+
   return (
+    <>
+      <div className="card-body toolbar diario-toolbar">
+        <div className="tabs" style={{ margin: 0 }}>
+          {tabs.map(([k, l]) => (
+            <button key={k} className={`tab ${abaAtual === k ? "active" : ""}`} onClick={() => setAba(k)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {abaAtual === "chamada" && <ChamadaPanel painel={painel} discId="" />}
+      {abaAtual === "documentos" && <DocumentosTurma painel={painel} discId="" />}
+      {abaAtual === "pareceres" && (
     <div className="card-body">
       {msg && <div className="alert alert-success">{msg}</div>}
       {erro && <div className="alert alert-danger">{erro}</div>}
       <div className="alert alert-info">
-        Educação Infantil: registro por eixos (parecer descritivo). A frequência diária do RF04 permanece como pendência de escopo.
+        Educação Infantil: registro por eixos (parecer descritivo). A chamada diária está na aba Chamada.
       </div>
       <div className="grid grid-3 mb">
         <div>
@@ -417,8 +629,12 @@ function DiarioInfantil({ painel }) {
                   <textarea className="input" disabled={lock} value={r.observacao || ""} onChange={(e) => setRows({ ...rows, [a.id]: { ...r, observacao: e.target.value } })} />
                 </td>
                 <td className="row-actions">
-                  <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/parecer/${a.id}`, "_blank")}>Parecer</button>
-                  <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha</button>
+                  {painel.docsParecer && (
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/parecer/${a.id}`, "_blank")}>Parecer</button>
+                  )}
+                  {painel.docsAdministrativos && (
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha</button>
+                  )}
                 </td>
               </tr>
             );
@@ -426,6 +642,8 @@ function DiarioInfantil({ painel }) {
         </tbody>
       </table>
     </div>
+      )}
+    </>
   );
 }
 
@@ -435,7 +653,6 @@ export default function Turma() {
   const [params, setParams] = useSearchParams();
   const [painel, setPainel] = useState(null);
   const [erro, setErro] = useState("");
-  const aba = params.get("aba") || "notas";
 
   function setAba(prox) {
     const next = new URLSearchParams(params);
@@ -451,6 +668,10 @@ export default function Turma() {
   if (!painel) return <p>Carregando diário...</p>;
 
   const infantil = painel.turma.etapaEnsino === "infantil";
+  let aba = params.get("aba") || (infantil ? "pareceres" : "notas");
+  if (painel.podeChamada && aba === "frequencia") aba = "chamada";
+  if (!painel.podeChamada && aba === "chamada") aba = infantil ? "pareceres" : "notas";
+  const discInicial = params.get("disc") || "";
 
   return (
     <div className="card">
@@ -465,7 +686,9 @@ export default function Turma() {
           <button className="btn btn-outline btn-on-dark" onClick={() => nav("/")}>Voltar</button>
         </div>
       </div>
-      {infantil ? <DiarioInfantil painel={painel} /> : <DiarioFundamental painel={painel} aba={aba} setAba={setAba} />}
+      {infantil
+        ? <DiarioInfantil painel={painel} aba={aba} setAba={setAba} />
+        : <DiarioFundamental painel={painel} aba={aba} setAba={setAba} discInicial={discInicial} />}
     </div>
   );
 }

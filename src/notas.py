@@ -12,7 +12,6 @@ from src import db
 from src.models import (
     Aluno,
     RegistroNota,
-    RegistroFalta,
     ConfiguracaoAcademica,
     MEDIA_MINIMA_PADRAO,
 )
@@ -167,10 +166,10 @@ def calcular_de_notas(notas_por_codigo, transferido=False, total_faltas=0, media
 
 
 def calcular_notas_aluno(aluno_id, disciplina_id):
+    from src.frequencia import total_faltas_efetivas
     notas = RegistroNota.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
-    faltas = RegistroFalta.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
     mapa = {n.bimestre: n.valor for n in notas}
     aluno_obj = db.session.get(Aluno, aluno_id)
     transferido = bool(aluno_obj and aluno_obj.situacao == "transferido")
-    total_faltas = sum(f.quantidade or 0 for f in faltas)
+    total_faltas = total_faltas_efetivas(aluno_id, disciplina_id)
     return calcular_de_notas(mapa, transferido=transferido, total_faltas=total_faltas)

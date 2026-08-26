@@ -254,6 +254,7 @@ def api_dashboard():
                     "turmaNome": a.turma.nome if a.turma else None,
                     "disciplinaId": a.disciplina_id,
                     "disciplinaNome": a.disciplina.nome if a.disciplina else "Educação Infantil",
+                    "etapaEnsino": a.turma.etapa_ensino if a.turma else None,
                 }
                 for a in aloc
             ],
@@ -310,10 +311,28 @@ def api_turma_painel(turma_id):
     if turma.status == "concluida":
         pode_editar = False
 
+    alocado_turma = authz.professor(current_user) and authz.alocado(current_user, turma.id)
+    docs_admin = authz.municipal(current_user) or (
+        authz.gestor(current_user) and current_user.escola_id == turma.escola_id
+    )
+    docs_parecer = False
+    if turma.etapa_ensino == "infantil":
+        if authz.municipal(current_user):
+            docs_parecer = True
+        elif current_user.papel in ("gestor_escolar", "coordenador_pedagogico"):
+            docs_parecer = current_user.escola_id == turma.escola_id
+        elif alocado_turma:
+            docs_parecer = True
+
     return ok({
         "turma": turma_payload(turma, incluir_alunos=True),
         "podeEditar": pode_editar,
         "isCoord": is_coord,
+        "papel": current_user.papel,
+        "podeChamada": bool(alocado_turma and turma.status != "concluida"),
+        "docsAdministrativos": bool(docs_admin),
+        "docsParecer": bool(docs_parecer),
+        "docsRendimento": turma.etapa_ensino != "infantil",
         "disciplinas": [{"id": d.id, "nome": d.nome} for d in disciplinas if d],
         "mediaMinima": media_minima_vigente(),
     })

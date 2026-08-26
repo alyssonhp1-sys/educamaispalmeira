@@ -110,7 +110,7 @@ export default function PainelProfessor({ data, onReload }) {
           <div className="section-head">
             <div>
               <h2 className="section-title">Qual turma acessar?</h2>
-              <p className="section-sub">Notas, faltas e relatórios por disciplina</p>
+              <p className="section-sub">Notas, chamada e ficha de rendimento por disciplina</p>
             </div>
           </div>
           {!porTurma.length && <div className="empty-state">Nenhuma turma vinculada a este professor.</div>}
@@ -128,9 +128,15 @@ export default function PainelProfessor({ data, onReload }) {
                       <div className="muted">Diário da disciplina</div>
                     </div>
                     <div className="row-actions">
-                      <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=notas`)}>Notas</button>
-                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=frequencia`)}>Faltas</button>
-                      <button className="btn btn-sm btn-ghost" onClick={() => nav(`/turma/${a.turmaId}?aba=documentos`)}>Relatórios</button>
+                      {a.etapaEnsino === "infantil" ? (
+                        <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=pareceres`)}>Parecer</button>
+                      ) : (
+                        <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=notas&disc=${a.disciplinaId || ""}`)}>Notas</button>
+                      )}
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=chamada&disc=${a.disciplinaId || ""}`)}>Chamada</button>
+                      {a.etapaEnsino !== "infantil" && a.disciplinaId && (
+                        <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/relatorio/turma/${a.turmaId}/disciplina/${a.disciplinaId}`, "_blank")}>Ficha de rendimento</button>
+                      )}
                     </div>
                   </div>
                 ))}

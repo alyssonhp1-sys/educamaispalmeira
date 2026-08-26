@@ -123,6 +123,29 @@ class RegistroFalta(db.Model):
     disciplina_id = db.Column(db.Integer, db.ForeignKey('disciplina.id'), nullable=True) # Null na infantil
     aluno = db.relationship('Aluno', backref=db.backref('faltas', cascade="all, delete-orphan"))
 
+
+class RegistroFrequencia(db.Model):
+    """Chamada diária (PRESENTE/FALTA). Tabela nova; create_all não altera tabelas existentes."""
+    __tablename__ = "registro_frequencia"
+    id = db.Column(db.Integer, primary_key=True)
+    aluno_id = db.Column(db.Integer, db.ForeignKey("aluno.id"), nullable=False)
+    turma_id = db.Column(db.Integer, db.ForeignKey("turma.id"), nullable=False)
+    disciplina_id = db.Column(db.Integer, db.ForeignKey("disciplina.id"), nullable=True)
+    professor_id = db.Column(db.Integer, db.ForeignKey("professor.id"), nullable=True)
+    alocacao_id = db.Column(db.Integer, db.ForeignKey("alocacao.id"), nullable=True)
+    data = db.Column(db.Date, nullable=False)
+    bimestre = db.Column(db.Integer, nullable=False)
+    situacao = db.Column(db.String(20), nullable=False)
+    aluno = db.relationship("Aluno", backref=db.backref("frequencias", cascade="all, delete-orphan"))
+    turma = db.relationship("Turma")
+    disciplina = db.relationship("Disciplina")
+    professor = db.relationship("Professor")
+    alocacao = db.relationship("Alocacao")
+    __table_args__ = (
+        db.Index("ix_freq_turma_disc_data", "turma_id", "disciplina_id", "data"),
+        db.Index("ix_freq_aluno_data", "aluno_id", "disciplina_id", "data"),
+    )
+
 # --- TABELA DE ARQUIVO MORTO (HISTÓRICO) ---
 # Guarda o resumo final de cada ano para consulta futura
 class HistoricoAnual(db.Model):

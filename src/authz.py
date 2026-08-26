@@ -1,4 +1,5 @@
 from src.http import err
+from src.alunos import aluno_esta_ativo
 from src.models import Alocacao
 
 
@@ -184,6 +185,44 @@ def pode_arquivar_plano(user, plan):
 
 def pode_alterar_configuracao_academica(user):
     return municipal(user)
+
+
+def pode_lancar_chamada(user, turma, disciplina_id=None):
+    return pode_lancar_notas(user, turma, disciplina_id)
+
+
+def pode_ver_chamada(user, turma, disciplina_id=None):
+    return pode_ver_diario(user, turma, disciplina_id)
+
+
+def pode_emitir_documento_administrativo(user, aluno):
+    """Boletim individual, declarações e comprovante/ficha de matrícula."""
+    if municipal(user):
+        return True
+    if gestor(user):
+        eid = escola_do_aluno(aluno)
+        return eid is not None and user.escola_id == eid
+    return False
+
+
+def pode_emitir_parecer(user, aluno):
+    if not aluno or not aluno.turma:
+        return False
+    eid = escola_do_aluno(aluno)
+    infantil = aluno.turma.etapa_ensino == "infantil"
+    if municipal(user):
+        return True
+    if gestor(user):
+        return eid is not None and user.escola_id == eid
+    if coordenador(user):
+        return eid is not None and user.escola_id == eid
+    if professor(user):
+        if not infantil:
+            return False
+        if not aluno_esta_ativo(aluno):
+            return False
+        return alocado(user, aluno.turma_id)
+    return False
 
 
 def pode_relatorio(user, turma, disciplina_id=None):

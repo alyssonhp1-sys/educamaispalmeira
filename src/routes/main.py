@@ -15,7 +15,7 @@ def get_data_pt():
     return f"{hoje.day} de {meses[hoje.month]} de {hoje.year}"
 
 
-def _aluno_para_documento(aluno_id):
+def _aluno_para_documento(aluno_id, tipo):
     aluno = db.session.get(Aluno, aluno_id)
     if not aluno:
         return None, err("Aluno não encontrado", 404)
@@ -23,7 +23,13 @@ def _aluno_para_documento(aluno_id):
         return None, err("Este aluno está sem turma. Enturme o aluno antes de emitir o documento.", 400)
     if not aluno.turma.escola:
         return None, err("A escola vinculada a este aluno não foi encontrada.", 404)
-    if not authz.pode_ver_aluno(current_user, aluno):
+    if tipo in ("boletim", "declaracao", "comprovante"):
+        if not authz.pode_emitir_documento_administrativo(current_user, aluno):
+            return None, authz.recusa()
+    elif tipo == "parecer":
+        if not authz.pode_emitir_parecer(current_user, aluno):
+            return None, authz.recusa()
+    elif not authz.pode_ver_aluno(current_user, aluno):
         return None, authz.recusa()
     return aluno, None
 
@@ -33,7 +39,7 @@ def _aluno_para_documento(aluno_id):
 @main_bp.route('/documentos/declaracao/<tipo>/<int:aluno_id>')
 @login_required
 def ver_declaracao(tipo, aluno_id):
-    aluno, falha = _aluno_para_documento(aluno_id)
+    aluno, falha = _aluno_para_documento(aluno_id, "declaracao")
     if falha:
         return falha
     titulo = "DECLARAÇÃO DE MATRÍCULA" if tipo == 'cursando' else "DECLARAÇÃO DE CONCLUSÃO"
@@ -43,7 +49,7 @@ def ver_declaracao(tipo, aluno_id):
 @main_bp.route('/documentos/boletim/<int:aluno_id>')
 @login_required
 def ver_boletim(aluno_id):
-    aluno, falha = _aluno_para_documento(aluno_id)
+    aluno, falha = _aluno_para_documento(aluno_id, "boletim")
     if falha:
         return falha
 
@@ -67,7 +73,7 @@ def ver_boletim(aluno_id):
 @main_bp.route('/documentos/parecer/<int:aluno_id>')
 @login_required
 def ver_parecer(aluno_id):
-    aluno, falha = _aluno_para_documento(aluno_id)
+    aluno, falha = _aluno_para_documento(aluno_id, "parecer")
     if falha:
         return falha
     rels = RelatorioDescritivo.query.filter_by(aluno_id=aluno.id).order_by(RelatorioDescritivo.bimestre, RelatorioDescritivo.eixo).all()
@@ -107,7 +113,7 @@ def relatorio_turma(turma_id, disciplina_id):
 @main_bp.route('/documentos/comprovante-matricula/<int:aluno_id>')
 @login_required
 def comprovante_matricula(aluno_id):
-    aluno, falha = _aluno_para_documento(aluno_id)
+    aluno, falha = _aluno_para_documento(aluno_id, "comprovante")
     if falha:
         return falha
     return render_template('doc_matricula.html', aluno=aluno, data_hoje=get_data_pt())

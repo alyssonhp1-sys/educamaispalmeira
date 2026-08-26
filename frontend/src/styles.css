@@ -652,6 +652,8 @@ textarea, textarea.input { min-height: 84px; padding: 0.6rem 0.75rem; height: au
 }
 .feedback-box p { margin: 0.35rem 0 0; }
 .input-faltas { max-width: 88px; text-align: center; height: 36px; }
+.chamada-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.sit-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
 .docs-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sep { border: 0; border-top: 1px solid var(--line); margin: 1.1rem 0; }
 .diario-toolbar { background: #F8FAFC; flex-wrap: wrap; }
