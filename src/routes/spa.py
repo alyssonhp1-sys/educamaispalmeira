@@ -3,6 +3,7 @@ from flask_login import login_required, current_user
 from src import db
 from src.http import ok, err
 from src import authz
+from src.notas import media_minima_vigente
 from src.models import (
     Escola, Professor, Usuario, Aluno, Aviso, Turma, Planejamento,
     Disciplina, alunos_da_escola,
@@ -152,6 +153,9 @@ def api_dashboard():
                 for c in coords
             ],
             "totalAlunos": Aluno.query.count(),
+            "configuracaoAcademica": {
+                "mediaMinima": media_minima_vigente(),
+            },
         })
 
     if papel == "gestor_escolar":
@@ -289,4 +293,5 @@ def api_turma_painel(turma_id):
         "podeEditar": pode_editar,
         "isCoord": is_coord,
         "disciplinas": [{"id": d.id, "nome": d.nome} for d in disciplinas if d],
+        "mediaMinima": media_minima_vigente(),
     })

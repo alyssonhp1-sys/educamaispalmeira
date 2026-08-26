@@ -160,6 +160,17 @@ class Planejamento(db.Model):
     turma = db.relationship('Turma')
 
 
+MEDIA_MINIMA_PADRAO = 6.0
+
+
+class ConfiguracaoAcademica(db.Model):
+    """Uma linha vigente para a rede. create_all cria a tabela sem tocar nas demais."""
+    __tablename__ = "configuracao_academica"
+    id = db.Column(db.Integer, primary_key=True)
+    media_minima = db.Column(db.Float, nullable=False, default=MEDIA_MINIMA_PADRAO)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 def alunos_da_escola(escola_id):
     """Alunos da escola, inclusive os que estão sem turma (turma_id nulo)."""
     return (

@@ -1,6 +1,5 @@
 /** Espelho de apresentação de src/notas.py. Não altere a regra aqui — o backend é oficial. */
-const MEDIA_MINIMA = 6;
-
+export const MEDIA_MINIMA_PADRAO = 6;
 export function roundVal(v) {
   if (v == null || Number.isNaN(Number(v))) return null;
   const d = Math.round(Number(v) * 10 + Number.EPSILON);
@@ -12,32 +11,35 @@ function substituiMenor(a, b, recup) {
   return a < b ? (recup + b) / 2 : (a + recup) / 2;
 }
 
-export function calcBimestre(n1, n2, rp) {
+export function calcBimestre(n1, n2, rp, mediaMinima) {
+  const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : Number(mediaMinima);
   if (n1 == null || n2 == null) return { mb: null, precisaRp: false };
   const mp = (n1 + n2) / 2;
-  const precisaRp = mp < MEDIA_MINIMA;
+  const precisaRp = mp < corte;
   const mb = precisaRp ? substituiMenor(n1, n2, rp) : mp;
   return { mb: roundVal(mb), precisaRp };
 }
 
-export function calcSemestre(m1, m2, rs) {
+export function calcSemestre(m1, m2, rs, mediaMinima) {
+  const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : Number(mediaMinima);
   if (m1 == null || m2 == null) return { ms: null, precisaRs: false };
   const mp = (m1 + m2) / 2;
-  const precisaRs = mp < MEDIA_MINIMA;
+  const precisaRs = mp < corte;
   const ms = precisaRs ? substituiMenor(m1, m2, rs) : mp;
   return { ms: roundVal(ms), precisaRs };
 }
 
-export function calcAnual(ms1, ms2, pf) {
+export function calcAnual(ms1, ms2, pf, mediaMinima) {
+  const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : Number(mediaMinima);
   if (ms1 == null || ms2 == null) {
     return { ma: null, situacao: "CURSANDO", precisaPf: false };
   }
   let ma = roundVal((ms1 + ms2) / 2);
-  if (ma < MEDIA_MINIMA) {
+  if (ma < corte) {
     if (pf != null) {
       if (pf > Math.min(ms1, ms2)) ma = substituiMenor(ms1, ms2, pf);
       ma = roundVal(ma);
-      return { ma, situacao: ma >= MEDIA_MINIMA ? "APROVADO" : "REPROVADO", precisaPf: true };
+      return { ma, situacao: ma >= corte ? "APROVADO" : "REPROVADO", precisaPf: true };
     }
     return { ma, situacao: "EM RECUPERAÇÃO", precisaPf: true };
   }

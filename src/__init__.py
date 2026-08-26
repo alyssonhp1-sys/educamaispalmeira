@@ -57,7 +57,9 @@ def create_app():
             db.session.commit()
             print("--- DEMO: usuario admin de desenvolvimento criado (hash Bcrypt). ---")
         from src.passwords import completar_senhas_iniciais_ausentes
+        from src.notas import garantir_configuracao_padrao
         completar_senhas_iniciais_ausentes()
+        garantir_configuracao_padrao()
 
     dist = os.path.join(Config.ROOT_DIR, "frontend", "dist")
 

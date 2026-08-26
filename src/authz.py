@@ -164,6 +164,10 @@ def pode_arquivar_plano(user, plan):
     return False
 
 
+def pode_alterar_configuracao_academica(user):
+    return municipal(user)
+
+
 def pode_relatorio(user, turma, disciplina_id=None):
     return pode_ver_diario(user, turma, disciplina_id)
 

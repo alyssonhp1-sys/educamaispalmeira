@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { request, jsonBody } from "../api.js";
-import { calcAnual, calcBimestre, calcSemestre, parseNota } from "../notas.js";
+import { calcAnual, calcBimestre, calcSemestre, MEDIA_MINIMA_PADRAO, parseNota } from "../notas.js";
 
 const EIXOS = [
   "Eu, o outro e o nós",
@@ -33,7 +33,8 @@ function GradeCell({ value, disabled, cls, onChange }) {
 }
 
 function DiarioFundamental({ painel }) {
-  const { podeEditar, isCoord, disciplinas, turma } = painel;
+  const { podeEditar, isCoord, disciplinas, turma, mediaMinima } = painel;
+  const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : mediaMinima;
   const [discId, setDiscId] = useState("");
   const [rows, setRows] = useState({});
 
@@ -62,13 +63,13 @@ function DiarioFundamental({ painel }) {
   function resumo(row) {
     if (row.transferido) return { situacao: "TRANSFERIDO" };
     const n = (cod) => parseNota(row.notas[cod]);
-    const b1 = calcBimestre(n(11), n(12), n(13));
-    const b2 = calcBimestre(n(21), n(22), n(23));
-    const b3 = calcBimestre(n(31), n(32), n(33));
-    const b4 = calcBimestre(n(41), n(42), n(43));
-    const s1 = calcSemestre(b1.mb, b2.mb, n(51));
-    const s2 = calcSemestre(b3.mb, b4.mb, n(52));
-    const an = calcAnual(s1.ms, s2.ms, n(99));
+    const b1 = calcBimestre(n(11), n(12), n(13), corte);
+    const b2 = calcBimestre(n(21), n(22), n(23), corte);
+    const b3 = calcBimestre(n(31), n(32), n(33), corte);
+    const b4 = calcBimestre(n(41), n(42), n(43), corte);
+    const s1 = calcSemestre(b1.mb, b2.mb, n(51), corte);
+    const s2 = calcSemestre(b3.mb, b4.mb, n(52), corte);
+    const an = calcAnual(s1.ms, s2.ms, n(99), corte);
     return { b1, b2, b3, b4, s1, s2, an };
   }
 

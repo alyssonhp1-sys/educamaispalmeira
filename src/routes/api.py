@@ -4,9 +4,9 @@ from werkzeug.utils import secure_filename
 from src import db
 from src.http import ok, err, read_json_dict
 from src import authz
-from src.passwords import hash_senha_inicial
+from src.passwords import hash_senha_inicial, verificar_senha
 from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
-from src.notas import calcular_notas_aluno, validar_nota_0_a_10
+from src.notas import calcular_notas_aluno, validar_nota_0_a_10, garantir_configuracao_padrao, payload_configuracao
 from src.utils import allowed_file
 import os, json
 from datetime import datetime
@@ -84,6 +84,32 @@ def api_editar_escola(id):
     
     db.session.commit()
     return ok({'mensagem': 'Configurações atualizadas!'})
+
+@api_bp.route('/api/configuracao-academica', methods=['GET'])
+@login_required
+def api_get_configuracao_academica():
+    cfg = garantir_configuracao_padrao()
+    return ok(payload_configuracao(cfg))
+
+@api_bp.route('/api/configuracao-academica', methods=['PUT'])
+@login_required
+def api_put_configuracao_academica():
+    if not authz.pode_alterar_configuracao_academica(current_user):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err('JSON inválido ou ausente')
+    senha = d.get('senhaConfirmacao') or d.get('senha_confirmacao')
+    if not verificar_senha(current_user.senha_hash, senha):
+        return err('Confirme sua senha para aplicar a configuração.')
+    bruto = d.get('media_minima', d.get('mediaMinima'))
+    media, erro_nota = validar_nota_0_a_10(bruto)
+    if erro_nota:
+        return err('Média mínima inválida. Informe um número de 0 a 10.')
+    cfg = garantir_configuracao_padrao()
+    cfg.media_minima = media
+    db.session.commit()
+    return ok({**payload_configuracao(cfg), 'mensagem': 'Configuração acadêmica atualizada.'})
 
 # --- TURMAS ---
 @api_bp.route('/api/turmas', methods=['POST'])
@@ -262,6 +288,7 @@ def api_monitoramento(turma_id, disciplina_id):
                     'ms1': resumo['ms1'], 'ms2': resumo['ms2'],
                     'ma': resumo['ma'], 'situacao': resumo['situacao'],
                     'faltas': resumo['faltas'],
+                    'media_minima': resumo['media_minima'],
                 },
             })
             

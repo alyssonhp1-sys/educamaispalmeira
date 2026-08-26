@@ -1,12 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import { request, jsonBody } from "../api.js";
+import { MEDIA_MINIMA_PADRAO } from "../notas.js";
 
 export default function DashboardMunicipal({ data, onReload }) {
   const nav = useNavigate();
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
+  const mediaAtual = data.configuracaoAcademica?.mediaMinima ?? MEDIA_MINIMA_PADRAO;
+  const [mediaMinima, setMediaMinima] = useState(mediaAtual);
+  const [senhaConfirmacao, setSenhaConfirmacao] = useState("");
+  const [cfgMsg, setCfgMsg] = useState("");
+  const [cfgErro, setCfgErro] = useState("");
+  const [salvandoCfg, setSalvandoCfg] = useState(false);
+
+  useEffect(() => {
+    setMediaMinima(mediaAtual);
+  }, [mediaAtual]);
 
   async function salvarEscola() {
     await request("/api/escolas", {
@@ -34,6 +45,28 @@ export default function DashboardMunicipal({ data, onReload }) {
     onReload();
   }
 
+  async function salvarConfigAcademica() {
+    setCfgMsg("");
+    setCfgErro("");
+    setSalvandoCfg(true);
+    try {
+      const r = await request("/api/configuracao-academica", {
+        method: "PUT",
+        body: jsonBody({
+          mediaMinima: Number(String(mediaMinima).replace(",", ".")),
+          senhaConfirmacao,
+        }),
+      });
+      setCfgMsg(r.mensagem || "Configuração acadêmica atualizada.");
+      setSenhaConfirmacao("");
+      await onReload();
+    } catch (e) {
+      setCfgErro(e.message || "Não foi possível salvar a configuração.");
+    } finally {
+      setSalvandoCfg(false);
+    }
+  }
+
   async function excluir(tipo, id) {
     if (!window.confirm("Excluir item?")) return;
     await request(`/api/excluir/${tipo}/${id}`, { method: "DELETE" });
@@ -57,6 +90,45 @@ export default function DashboardMunicipal({ data, onReload }) {
         <div className="stat click" onClick={() => setModal("gestores")}><h2>{data.gestores.length}</h2><p>Diretores</p></div>
         <div className="stat click" onClick={() => setModal("coords")}><h2>{data.coordenadores.length}</h2><p>Coordenadores</p></div>
         <div className="stat click" onClick={() => setModal("profs")}><h2>{data.professores.length}</h2><p>Professores</p></div>
+      </div>
+
+      <div className="card mb">
+        <div className="card-header"><i className="fas fa-graduation-cap" /> Configurações Acadêmicas</div>
+        <div className="card-body">
+          <p className="muted">Critério de aprovação vigente na rede. Alterações valem no próximo cálculo, sem editar o sistema.</p>
+          {cfgMsg && <div className="alert alert-success">{cfgMsg}</div>}
+          {cfgErro && <div className="alert alert-danger">{cfgErro}</div>}
+          <div className="grid grid-2">
+            <div>
+              <label className="label">Média mínima para aprovação</label>
+              <input
+                className="input field"
+                type="number"
+                min="0"
+                max="10"
+                step="0.1"
+                value={mediaMinima}
+                onChange={(e) => setMediaMinima(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">Confirme sua senha</label>
+              <input
+                className="input field"
+                type="password"
+                autoComplete="current-password"
+                value={senhaConfirmacao}
+                onChange={(e) => setSenhaConfirmacao(e.target.value)}
+                placeholder="Necessária para salvar"
+              />
+            </div>
+          </div>
+          <div className="flex-end">
+            <button className="btn btn-primary" disabled={salvandoCfg} onClick={salvarConfigAcademica}>
+              {salvandoCfg ? "Salvando..." : "Salvar configuração"}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="card">
