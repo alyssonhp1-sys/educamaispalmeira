@@ -5,6 +5,7 @@ export function itensNavegacao(papel) {
       { to: "/?secao=alunos", label: "Alunos", secao: "alunos" },
       { to: "/?secao=professores", label: "Professores", secao: "professores" },
       { to: "/?secao=acompanhamento", label: "Acompanhamento", secao: "acompanhamento" },
+      { to: "/?secao=calendario", label: "Calendário", secao: "calendario" },
       { to: "/?secao=docs", label: "Documentos", secao: "docs" },
     ];
   }
@@ -17,10 +18,15 @@ export function itensNavegacao(papel) {
     return [
       { to: "/", label: "Visão", kind: "home", homeSecoes: [] },
       { to: "/?secao=registros", label: "Registros de aula", secao: "registros" },
+      { to: "/?secao=calendario", label: "Calendário", secao: "calendario" },
     ];
   }
   if (papel === "dirigente" || papel === "secretaria") {
-    return [{ to: "/", label: "Rede", kind: "home", homeSecoes: [] }];
+    return [
+      { to: "/", label: "Rede", kind: "home", homeSecoes: [] },
+      { to: "/?secao=calendario", label: "Calendário", secao: "calendario" },
+      { to: "/?secao=matriz", label: "Matriz", secao: "matriz" },
+    ];
   }
   return [{ to: "/", label: "Painel", kind: "home", homeSecoes: [] }];
 }

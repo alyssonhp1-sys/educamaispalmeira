@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Kpi from "../components/Kpi.jsx";
-import { GraficoCarga, TabelaAcompanhamento } from "../components/DiarioAula.jsx";
+import { GraficoCarga, TabelaAcompanhamento, TabelaEducacaoInfantil, rotuloPctAteHoje } from "../components/DiarioAula.jsx";
 import { request } from "../api.js";
 
 export default function Monitoramento() {
@@ -39,16 +39,16 @@ export default function Monitoramento() {
         <button className="btn btn-outline" onClick={() => nav("/")}>Voltar</button>
       </div>
       <div className="grid-stats mb">
-        <Kpi icon="fa-chalkboard" value={data.turmas.length} label="Turmas" />
-        <Kpi icon="fa-chalkboard-teacher" value={data.professores.length} label="Professores" />
-        <Kpi icon="fa-users" value={data.totalAlunos} label="Alunos" />
-        <Kpi icon="fa-percent" value={acomp.percentualCumprido == null ? "—" : `${acomp.percentualCumprido}%`} label="% aulas validadas" />
+        <Kpi icon="fa-clock" value={acomp.cargaPrevista ?? "—"} label="Carga anual" />
+        <Kpi icon="fa-calendar-check" value={acomp.aulasPrevistasAteHoje ?? "—"} label="Previstas até hoje" />
+        <Kpi icon="fa-check" value={acomp.aulasValidadas ?? 0} label="Validadas" />
+        <Kpi icon="fa-percent" value={rotuloPctAteHoje(acomp)} label="% até hoje" />
       </div>
       {acomp.limitacaoCalendario && (
         <div className="alert alert-info mb">{acomp.observacaoCalendario}</div>
       )}
       <div className="card mb">
-        <div className="card-header">Cumprimento por disciplina</div>
+        <div className="card-header">Cumprimento até hoje</div>
         <div className="card-body">
           <GraficoCarga itens={acomp.itens} rotulo={(i) => `${i.turmaNome} · ${i.disciplinaNome}`} />
         </div>
@@ -56,6 +56,12 @@ export default function Monitoramento() {
       <div className="card mb">
         <TabelaAcompanhamento itens={acomp.itens} />
       </div>
+      {(acomp.educacaoInfantil || []).length > 0 && (
+        <div className="card mb">
+          <div className="card-header">Educação Infantil</div>
+          <TabelaEducacaoInfantil itens={acomp.educacaoInfantil} />
+        </div>
+      )}
       <div className="grid grid-2">
         <div className="card">
           <div className="card-header">Turmas, disciplinas e professores</div>
@@ -66,8 +72,8 @@ export default function Monitoramento() {
                   <strong>{t.turmaNome}</strong>
                   {t.itens.map((a) => (
                     <div className="muted" key={a.alocacaoId}>
-                      {a.disciplinaNome} · {a.professorNome} · validadas {a.aulasValidadas}/{a.cargaPrevista ?? "—"}
-                      {a.percentualCumprido != null ? ` (${a.percentualCumprido}%)` : ""}
+                      {a.disciplinaNome} · {a.professorNome} · previstas {a.aulasPrevistasAteHoje ?? "—"} · validadas {a.aulasValidadas}
+                      {a.percentualCumprimentoAteHoje != null ? ` (${a.percentualCumprimentoAteHoje}%)` : " (sem previsão até a data)"}
                     </div>
                   ))}
                 </div>

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { DetalheAula } from "../components/DiarioAula.jsx";
+import CalendarioLetivo from "../components/CalendarioLetivo.jsx";
 import { request, jsonBody } from "../api.js";
 import { classeStatusAula, classeStatusPlano, rotuloStatusAula, rotuloStatusPlano } from "../ui.js";
 
@@ -88,8 +89,12 @@ export default function DashboardCoordenador({ data, onReload }) {
   const validadas = registros.filter((p) => p.status === "validada");
   const invalidadas = registros.filter((p) => p.status === "invalidada");
   const mostrarRegistros = secao === "registros" || secao === "visao";
-  const mostrarAtencao = secao !== "registros" && secao !== "planos";
+  const mostrarAtencao = secao !== "registros" && secao !== "planos" && secao !== "calendario";
   const mostrarPlanos = secao === "planos";
+
+  if (secao === "calendario") {
+    return <CalendarioLetivo somenteLeitura />;
+  }
 
   return (
     <>

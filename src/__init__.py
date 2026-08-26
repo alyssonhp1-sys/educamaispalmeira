@@ -34,11 +34,13 @@ def create_app():
     from src.routes.main import main_bp
     from src.routes.api import api_bp
     from src.routes.spa import spa_bp
+    from src.routes.calendario import cal_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(spa_bp)
+    app.register_blueprint(cal_bp)
 
     from src import models
     with app.app_context():

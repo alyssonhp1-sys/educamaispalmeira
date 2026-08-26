@@ -40,9 +40,20 @@ export function RegistrarAulaPanel({ painel, discId }) {
   const [discNome, setDiscNome] = useState("");
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
+  const [periodoInfo, setPeriodoInfo] = useState(null);
 
   const presentes = alunos.filter((a) => a.situacao !== "FALTA").length;
   const faltosos = alunos.filter((a) => a.situacao === "FALTA").length;
+
+  async function carregarPeriodo(dataIso) {
+    try {
+      const info = await request(`/api/calendario/periodo?data=${encodeURIComponent(dataIso)}`);
+      setPeriodoInfo(info);
+      if (info?.periodo?.numero) setBimestre(String(info.periodo.numero));
+    } catch {
+      setPeriodoInfo(null);
+    }
+  }
 
   async function carregar() {
     if (!discOk) return;
@@ -60,6 +71,7 @@ export function RegistrarAulaPanel({ painel, discId }) {
   useEffect(() => {
     if (discOk) carregar();
     else setAlunos([]);
+    carregarPeriodo(data);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discPath, turma.id]);
 
@@ -108,7 +120,7 @@ export function RegistrarAulaPanel({ painel, discId }) {
           <div className="grid grid-3 mb">
             <div>
               <label className="label">Data da aula</label>
-              <input className="input" type="date" value={data} onChange={(e) => setData(e.target.value)} />
+              <input className="input" type="date" value={data} onChange={(e) => { setData(e.target.value); carregarPeriodo(e.target.value); }} />
             </div>
             <div>
               <label className="label">Bimestre</label>
@@ -118,6 +130,8 @@ export function RegistrarAulaPanel({ painel, discId }) {
                 <option value="3">3º bimestre</option>
                 <option value="4">4º bimestre</option>
               </select>
+              {periodoInfo?.periodo && <p className="muted">{periodoInfo.periodo.nome}</p>}
+              {periodoInfo?.motivo === "fora_de_periodo" && <p className="muted">Data fora dos bimestres configurados.</p>}
             </div>
             <div>
               <label className="label">Quantidade de aulas</label>
@@ -126,12 +140,12 @@ export function RegistrarAulaPanel({ painel, discId }) {
           </div>
           <div className="grid grid-2 mb">
             <div>
-              <label className="label">Conteúdo ministrado</label>
-              <textarea className="input" rows="3" value={conteudo} onChange={(e) => setConteudo(e.target.value)} placeholder="O que foi trabalhado nesta aula." />
+              <label className="label">{infantil ? "Experiências/atividades desenvolvidas" : "Conteúdo ministrado"}</label>
+              <textarea className="input" rows="3" value={conteudo} onChange={(e) => setConteudo(e.target.value)} placeholder={infantil ? "O que foi vivenciado nesta atividade." : "O que foi trabalhado nesta aula."} />
             </div>
             <div>
-              <label className="label">Metodologia</label>
-              <textarea className="input" rows="3" value={metodologia} onChange={(e) => setMetodologia(e.target.value)} placeholder="Como a aula foi conduzida." />
+              <label className="label">{infantil ? "Estratégias/metodologia" : "Metodologia"}</label>
+              <textarea className="input" rows="3" value={metodologia} onChange={(e) => setMetodologia(e.target.value)} placeholder={infantil ? "Como a experiência foi conduzida." : "Como a aula foi conduzida."} />
             </div>
           </div>
           <div className="mb">
@@ -139,8 +153,8 @@ export function RegistrarAulaPanel({ painel, discId }) {
             <textarea className="input" rows="2" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
           </div>
           <div className="chamada-meta mb">
-            <span><strong>Turma:</strong> {turma.nome}</span>
-            <span><strong>Disciplina:</strong> {discNome || (infantil ? "Educação Infantil" : "—")}</span>
+            <span><strong>{infantil ? "Turma:" : "Turma:"}</strong> {turma.nome}</span>
+            <span><strong>{infantil ? "Etapa:" : "Disciplina:"}</strong> {infantil ? "Educação Infantil" : (discNome || "—")}</span>
             <span><strong>Presentes:</strong> {presentes}</span>
             <span><strong>Faltosos:</strong> {faltosos}</span>
           </div>
@@ -179,12 +193,12 @@ export function RegistrarAulaPanel({ painel, discId }) {
   );
 }
 
-export function DetalheAula({ aula }) {
+export function DetalheAula({ aula, infantil }) {
   if (!aula) return null;
   return (
     <div className="aula-detalhe">
-      <p><strong>Conteúdo:</strong> {aula.conteudo}</p>
-      <p><strong>Metodologia:</strong> {aula.metodologia}</p>
+      <p><strong>{infantil ? "Experiências/atividades:" : "Conteúdo:"}</strong> {aula.conteudo}</p>
+      <p><strong>{infantil ? "Estratégias/metodologia:" : "Metodologia:"}</strong> {aula.metodologia}</p>
       {aula.observacao && <p><strong>Observação:</strong> {aula.observacao}</p>}
       {aula.status === "invalidada" && aula.motivoInvalidacao && (
         <div className="feedback-box">
@@ -271,9 +285,9 @@ export function HistoricoAulasPanel({ painel, discId }) {
             <thead>
               <tr>
                 <th>Data</th>
-                <th>Disciplina</th>
-                <th>Aulas</th>
-                <th>Conteúdo</th>
+                {!infantil && <th>Disciplina</th>}
+                <th>{infantil ? "Registros" : "Aulas"}</th>
+                <th>{infantil ? "Experiências/atividades" : "Conteúdo"}</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -282,20 +296,20 @@ export function HistoricoAulasPanel({ painel, discId }) {
                 <Fragment key={r.id}>
                   <tr className="click-row" onClick={() => abrir(r.id)}>
                     <td>{r.data}</td>
-                    <td>{r.disciplinaNome}</td>
+                    {!infantil && <td>{r.disciplinaNome}</td>}
                     <td>{r.quantidadeAulas}</td>
                     <td>{r.conteudo}</td>
                     <td><span className={`badge ${classeStatusAula(r.status)}`}>{rotuloStatusAula(r.status)}</span></td>
                   </tr>
                   {aberto === r.id && detalhe && (
                     <tr>
-                      <td colSpan="5"><DetalheAula aula={detalhe} /></td>
+                      <td colSpan={infantil ? 4 : 5}><DetalheAula aula={detalhe} infantil={infantil} /></td>
                     </tr>
                   )}
                 </Fragment>
               ))}
               {!registros.length && (
-                <tr><td colSpan="5"><div className="empty-state">Nenhuma aula registrada nesta disciplina.</div></td></tr>
+                <tr><td colSpan={infantil ? 4 : 5}><div className="empty-state">{infantil ? "Nenhum registro de atividade nesta turma." : "Nenhuma aula registrada nesta disciplina."}</div></td></tr>
               )}
             </tbody>
           </table>
@@ -305,21 +319,39 @@ export function HistoricoAulasPanel({ painel, discId }) {
   );
 }
 
+export function pctAteHoje(item) {
+  if (!item) return null;
+  return item.percentualCumprimentoAteHoje;
+}
+
+export function rotuloPctAteHoje(item) {
+  if (!item) return "—";
+  if (item.cargaHorariaNaoConfigurada && item.aulasPrevistasAteHoje == null) {
+    return "Carga horária não configurada";
+  }
+  if (item.semPrevisaoAteData || item.percentualCumprimentoAteHoje == null) {
+    return "Sem previsão até a data";
+  }
+  return `${item.percentualCumprimentoAteHoje}%`;
+}
+
 export function GraficoCarga({ itens, rotulo }) {
-  const lista = (itens || []).filter((i) => (i.cargaPrevista || 0) > 0 || (i.aulasValidadas || 0) > 0);
-  if (!lista.length) return <div className="empty-state">Sem dados de carga horária para o gráfico.</div>;
+  const lista = itens || [];
+  if (!lista.length) return <div className="empty-state">Sem dados de cumprimento até a data para o gráfico.</div>;
   return (
     <div className="carga-chart">
       {lista.map((i) => {
-        const pct = i.percentualCumprido == null ? 0 : Math.min(100, Math.max(0, i.percentualCumprido));
+        const bruto = pctAteHoje(i);
+        const pct = bruto == null ? 0 : Math.min(100, Math.max(0, bruto));
         const key = i.alocacaoId || i.escolaId || `${i.professorNome}-${i.turmaNome}-${i.disciplinaNome}`;
+        const texto = rotuloPctAteHoje(i);
         return (
           <div className="carga-chart-row" key={key}>
             <div className="carga-chart-label">{rotulo ? rotulo(i) : (i.disciplinaNome || i.escolaNome)}</div>
-            <div className="carga-bar" title={i.percentualCumprido == null ? "Sem carga prevista" : `${i.percentualCumprido}%`}>
+            <div className="carga-bar" title={texto}>
               <div className="carga-bar-fill" style={{ width: `${pct}%` }} />
             </div>
-            <span className="muted">{i.percentualCumprido == null ? "—" : `${i.percentualCumprido}%`}</span>
+            <span className="muted">{bruto == null ? texto : `${bruto}%`}</span>
           </div>
         );
       })}
@@ -327,7 +359,7 @@ export function GraficoCarga({ itens, rotulo }) {
   );
 }
 
-export function TabelaAcompanhamento({ itens }) {
+export function TabelaAcompanhamento({ itens, onEditar }) {
   return (
     <div className="table-wrap">
       <table>
@@ -336,11 +368,14 @@ export function TabelaAcompanhamento({ itens }) {
             <th>Professor</th>
             <th>Turma</th>
             <th>Disciplina</th>
-            <th>Carga prevista</th>
-            <th>Lançadas</th>
+            <th>Carga anual</th>
+            <th>Previstas até hoje</th>
             <th>Validadas</th>
+            <th>Pendentes</th>
             <th>Invalidadas</th>
-            <th>% cumprido</th>
+            <th>% até hoje</th>
+            <th>Progresso anual</th>
+            {onEditar && <th></th>}
           </tr>
         </thead>
         <tbody>
@@ -349,15 +384,61 @@ export function TabelaAcompanhamento({ itens }) {
               <td>{i.professorNome}</td>
               <td>{i.turmaNome}</td>
               <td>{i.disciplinaNome}</td>
-              <td>{i.cargaPrevista ?? "—"}</td>
-              <td>{i.aulasLancadas}</td>
+              <td>{i.cargaHorariaNaoConfigurada || i.cargaPrevista == null ? "Carga horária não configurada" : i.cargaPrevista}</td>
+              <td>{i.aulasPrevistasAteHoje == null ? "—" : i.aulasPrevistasAteHoje}</td>
               <td>{i.aulasValidadas}</td>
+              <td>{i.aulasPendentes ?? 0}</td>
               <td>{i.aulasInvalidadas}</td>
-              <td>{i.percentualCumprido == null ? "—" : `${i.percentualCumprido}%`}</td>
+              <td>{rotuloPctAteHoje(i)}</td>
+              <td>{i.progressoAnual == null ? "—" : `${i.progressoAnual}%`}</td>
+              {onEditar && (
+                <td>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => onEditar(i)}>Carga / grade</button>
+                </td>
+              )}
             </tr>
           ))}
           {!(itens || []).length && (
-            <tr><td colSpan="8"><div className="empty-state">Nenhuma alocação para acompanhar.</div></td></tr>
+            <tr><td colSpan={onEditar ? 11 : 10}><div className="empty-state">Nenhuma alocação para acompanhar.</div></td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function TabelaEducacaoInfantil({ itens }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Turma</th>
+            <th>Jornada</th>
+            <th>Carga diária</th>
+            <th>Carga anual</th>
+            <th>Dias letivos até hoje</th>
+            <th>Dias com registro validado</th>
+            <th>% registros</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(itens || []).map((i) => (
+            <tr key={i.turmaId}>
+              <td>
+                <strong>{i.turmaNome}</strong>
+                {i.professores?.length ? <div className="muted">{i.professores.join(", ")}</div> : null}
+              </td>
+              <td>{i.tipoJornada || "—"}</td>
+              <td>{i.cargaHorariaDiaria != null ? `${i.cargaHorariaDiaria}h` : "—"}</td>
+              <td>{i.cargaHorariaAnual != null ? `${i.cargaHorariaAnual}h` : "—"}</td>
+              <td>{i.diasLetivosAteHoje == null ? "Sem previsão até a data" : i.diasLetivosAteHoje}</td>
+              <td>{i.diasComRegistroValidado}</td>
+              <td>{i.percentualRegistros == null ? "—" : `${i.percentualRegistros}%`}</td>
+            </tr>
+          ))}
+          {!(itens || []).length && (
+            <tr><td colSpan="7"><div className="empty-state">Nenhuma turma de Educação Infantil nesta escola.</div></td></tr>
           )}
         </tbody>
       </table>

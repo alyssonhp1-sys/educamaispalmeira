@@ -49,6 +49,10 @@ class Turma(db.Model):
     escola = db.relationship('Escola', backref=db.backref('turmas'))
     # NULL = sem limite (turmas já existentes). Valor positivo limita vagas de alunos ativos.
     capacidade = db.Column(db.Integer, nullable=True)
+    # Educação Infantil: jornada e carga da turma (não por disciplina). Null = não configurado.
+    tipo_jornada = db.Column(db.String(20), nullable=True)
+    carga_horaria_diaria = db.Column(db.Float, nullable=True)
+    carga_horaria_anual = db.Column(db.Float, nullable=True)
 
 class Disciplina(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -61,6 +65,8 @@ class Alocacao(db.Model):
     disciplina_id = db.Column(db.Integer, db.ForeignKey('disciplina.id'), nullable=True) # Pode ser null na infantil
     # Aulas previstas no ano para esta alocação. Null = ainda não informada (não inventar calendário).
     carga_horaria_prevista = db.Column(db.Integer, nullable=True)
+    aulas_semanais = db.Column(db.Integer, nullable=True)
+    duracao_aula_minutos = db.Column(db.Integer, nullable=True)
     professor = db.relationship('Professor', backref=db.backref('alocacoes', cascade="all, delete-orphan"))
     turma = db.relationship('Turma', backref=db.backref('alocacoes', cascade="all, delete-orphan"))
     disciplina = db.relationship('Disciplina')
@@ -222,6 +228,73 @@ class Planejamento(db.Model):
     turma = db.relationship('Turma')
 
 
+TIPOS_DIA_LETIVO = frozenset({"LETIVO", "REPOSICAO"})
+TIPOS_DIA_CALENDARIO = frozenset({"LETIVO", "FERIADO", "RECESSO", "NAO_LETIVO", "REPOSICAO"})
+TIPOS_JORNADA = frozenset({"PARCIAL", "INTEGRAL"})
+NOMES_PERIODO_PADRAO = {
+    1: "1º Bimestre",
+    2: "2º Bimestre",
+    3: "3º Bimestre",
+    4: "4º Bimestre",
+}
+
+
+class AnoLetivo(db.Model):
+    """Ano civil da rede. Turma.ano_letivo (inteiro) permanece; não há FK obrigatória."""
+    __tablename__ = "ano_letivo"
+    id = db.Column(db.Integer, primary_key=True)
+    ano = db.Column(db.Integer, nullable=False, unique=True)
+    data_inicio = db.Column(db.Date, nullable=False)
+    data_fim = db.Column(db.Date, nullable=False)
+    dias_letivos_previstos = db.Column(db.Integer, nullable=True)
+    ativo = db.Column(db.Boolean, default=False, nullable=False)
+    criado_em = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    periodos = db.relationship("PeriodoLetivo", backref="ano_letivo_ref", cascade="all, delete-orphan")
+    dias = db.relationship("DiaCalendario", backref="ano_letivo_ref", cascade="all, delete-orphan")
+
+
+class PeriodoLetivo(db.Model):
+    __tablename__ = "periodo_letivo"
+    id = db.Column(db.Integer, primary_key=True)
+    ano_letivo_id = db.Column(db.Integer, db.ForeignKey("ano_letivo.id"), nullable=False)
+    numero = db.Column(db.Integer, nullable=False)
+    nome = db.Column(db.String(80), nullable=False)
+    data_inicio = db.Column(db.Date, nullable=False)
+    data_fim = db.Column(db.Date, nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint("ano_letivo_id", "numero", name="uq_periodo_ano_numero"),
+        db.Index("ix_periodo_ano", "ano_letivo_id"),
+    )
+
+
+class DiaCalendario(db.Model):
+    __tablename__ = "dia_calendario"
+    id = db.Column(db.Integer, primary_key=True)
+    ano_letivo_id = db.Column(db.Integer, db.ForeignKey("ano_letivo.id"), nullable=False)
+    data = db.Column(db.Date, nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)
+    descricao = db.Column(db.String(200), nullable=True)
+    __table_args__ = (
+        db.UniqueConstraint("ano_letivo_id", "data", name="uq_dia_calendario_ano_data"),
+        db.Index("ix_dia_cal_ano_data", "ano_letivo_id", "data"),
+    )
+
+
+class HorarioAlocacao(db.Model):
+    """Grade semanal mínima: dia da semana + quantidade de aulas. 0=segunda … 6=domingo."""
+    __tablename__ = "horario_alocacao"
+    id = db.Column(db.Integer, primary_key=True)
+    alocacao_id = db.Column(db.Integer, db.ForeignKey("alocacao.id"), nullable=False)
+    dia_semana = db.Column(db.Integer, nullable=False)
+    quantidade_aulas = db.Column(db.Integer, nullable=False)
+    alocacao = db.relationship("Alocacao", backref=db.backref("horarios", cascade="all, delete-orphan"))
+    __table_args__ = (
+        db.UniqueConstraint("alocacao_id", "dia_semana", name="uq_horario_aloc_dia"),
+        db.Index("ix_horario_aloc", "alocacao_id"),
+    )
+
+
 MEDIA_MINIMA_PADRAO = 6.0
 
 
@@ -243,10 +316,27 @@ def alunos_da_escola(escola_id):
     )
 
 
+def _add_column_if_missing(tabelas, table, column, ddl):
+    if table not in tabelas:
+        return
+    insp = inspect(db.engine)
+    nomes = {c["name"] for c in insp.get_columns(table)}
+    if column not in nomes:
+        db.session.execute(text(ddl))
+        db.session.commit()
+
+
 def ensure_schema():
     """
     Ajustes não destrutivos em bancos já existentes.
     create_all() não adiciona colunas novas em tabelas antigas.
+    Não executa DROP nem recria o banco.
+
+    Colunas acrescentadas nesta etapa:
+    - turma.tipo_jornada, turma.carga_horaria_diaria, turma.carga_horaria_anual
+    - alocacao.aulas_semanais, alocacao.duracao_aula_minutos
+
+    Tabelas novas (create_all): ano_letivo, periodo_letivo, dia_calendario, horario_alocacao.
     """
     insp = inspect(db.engine)
     tabelas = insp.get_table_names()
@@ -257,23 +347,14 @@ def ensure_schema():
         db.session.execute(text('ALTER TABLE aluno ADD COLUMN escola_id INTEGER'))
         db.session.commit()
 
-    if 'turma' in tabelas:
-        colunas_turma = {c['name'] for c in insp.get_columns('turma')}
-        if 'capacidade' not in colunas_turma:
-            db.session.execute(text('ALTER TABLE turma ADD COLUMN capacidade INTEGER'))
-            db.session.commit()
-
-    if 'alocacao' in tabelas:
-        colunas_aloc = {c['name'] for c in insp.get_columns('alocacao')}
-        if 'carga_horaria_prevista' not in colunas_aloc:
-            db.session.execute(text('ALTER TABLE alocacao ADD COLUMN carga_horaria_prevista INTEGER'))
-            db.session.commit()
-
-    if 'registro_frequencia' in tabelas:
-        colunas_freq = {c['name'] for c in insp.get_columns('registro_frequencia')}
-        if 'registro_aula_id' not in colunas_freq:
-            db.session.execute(text('ALTER TABLE registro_frequencia ADD COLUMN registro_aula_id INTEGER'))
-            db.session.commit()
+    _add_column_if_missing(tabelas, "turma", "capacidade", "ALTER TABLE turma ADD COLUMN capacidade INTEGER")
+    _add_column_if_missing(tabelas, "turma", "tipo_jornada", "ALTER TABLE turma ADD COLUMN tipo_jornada VARCHAR(20)")
+    _add_column_if_missing(tabelas, "turma", "carga_horaria_diaria", "ALTER TABLE turma ADD COLUMN carga_horaria_diaria FLOAT")
+    _add_column_if_missing(tabelas, "turma", "carga_horaria_anual", "ALTER TABLE turma ADD COLUMN carga_horaria_anual FLOAT")
+    _add_column_if_missing(tabelas, "alocacao", "carga_horaria_prevista", "ALTER TABLE alocacao ADD COLUMN carga_horaria_prevista INTEGER")
+    _add_column_if_missing(tabelas, "alocacao", "aulas_semanais", "ALTER TABLE alocacao ADD COLUMN aulas_semanais INTEGER")
+    _add_column_if_missing(tabelas, "alocacao", "duracao_aula_minutos", "ALTER TABLE alocacao ADD COLUMN duracao_aula_minutos INTEGER")
+    _add_column_if_missing(tabelas, "registro_frequencia", "registro_aula_id", "ALTER TABLE registro_frequencia ADD COLUMN registro_aula_id INTEGER")
 
     Aluno.query.filter(Aluno.situacao == 'cursando').update(
         {Aluno.situacao: 'ativo'}, synchronize_session=False

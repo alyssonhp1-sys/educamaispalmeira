@@ -27,11 +27,12 @@ from src.diario import (
     query_registros,
     query_registros_escola,
 )
+from src.calendario import aplicar_campos_carga, aplicar_jornada_turma
 from src.indicadores import acompanhamento_escola, acompanhamento_rede
 from src.alunos import (
     SITUACAO_ATIVO, SITUACAO_INATIVO,
     aplicar_ficha, aluno_com_cpf, aluno_esta_ativo, cpf_valido, normalizar_cpf,
-    parse_capacidade, tem_responsavel, turma_lotada,
+    parse_capacidade, parse_data, tem_responsavel, turma_lotada,
 )
 from src.routes.spa import aluno_payload
 from src.utils import allowed_file
@@ -190,13 +191,17 @@ def api_criar_turma():
     capacidade, erro_cap = parse_capacidade(d.get('capacidade'))
     if erro_cap:
         return err(erro_cap)
-    db.session.add(Turma(
+    turma = Turma(
         nome=d['nome'],
         ano_letivo=d['ano_letivo'],
         escola_id=current_user.escola_id,
         etapa_ensino=etapa,
         capacidade=capacidade,
-    ))
+    )
+    mensagem = aplicar_jornada_turma(turma, d)
+    if mensagem:
+        return err(mensagem)
+    db.session.add(turma)
     db.session.commit()
     return ok({'mensagem': 'Turma criada!'})
 
@@ -588,6 +593,7 @@ def api_listar_registros_coordenacao():
 @login_required
 def api_acompanhamento_pedagogico():
     escola_id = request.args.get("escola_id", type=int)
+    data_ref = parse_data(request.args.get("data"))
     if not authz.pode_ver_acompanhamento(current_user, escola_id):
         return authz.recusa()
     if authz.municipal(current_user):
@@ -595,14 +601,14 @@ def api_acompanhamento_pedagogico():
             escola = db.session.get(Escola, escola_id)
             if not escola:
                 return err("Escola não encontrada", 404)
-            payload = acompanhamento_escola(escola_id)
+            payload = acompanhamento_escola(escola_id, data_ref=data_ref)
             payload["escolaNome"] = escola.nome
             payload["escopo"] = "escola"
             return ok(payload)
-        payload = acompanhamento_rede()
+        payload = acompanhamento_rede(data_ref=data_ref)
         payload["escopo"] = "rede"
         return ok(payload)
-    payload = acompanhamento_escola(current_user.escola_id)
+    payload = acompanhamento_escola(current_user.escola_id, data_ref=data_ref)
     payload["escolaNome"] = current_user.escola.nome if current_user.escola else None
     payload["escopo"] = "escola"
     return ok(payload)
@@ -824,40 +830,51 @@ def alocar_professor():
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
-    if not d.get('turma_id') or not d.get('professor_id') or not d.get('disciplina_id'):
-        return err('Professor, turma e disciplina são obrigatórios')
+    if not d.get('turma_id') or not d.get('professor_id'):
+        return err('Professor e turma são obrigatórios')
     turma = db.session.get(Turma, d['turma_id'])
     if not turma:
         return err('Turma não encontrada', 404)
     prof = db.session.get(Professor, d['professor_id'])
     if not prof:
         return err('Professor não encontrado', 404)
-    if not db.session.get(Disciplina, d['disciplina_id']):
-        return err('Disciplina não encontrada', 404)
+    infantil = turma.etapa_ensino == 'infantil'
+    disc_id = d.get('disciplina_id', d.get('disciplinaId'))
+    if not infantil and not disc_id:
+        return err('Professor, turma e disciplina são obrigatórios')
+    if disc_id in (None, '', 0, '0'):
+        disc_id = None
+    else:
+        try:
+            disc_id = int(disc_id)
+        except (TypeError, ValueError):
+            return err('Disciplina não encontrada', 404)
+        if not db.session.get(Disciplina, disc_id):
+            return err('Disciplina não encontrada', 404)
     if not authz.pode_alocar(current_user, turma, prof):
         return authz.recusa()
-    carga_bruta = d.get('carga_horaria_prevista', d.get('cargaHorariaPrevista'))
-    carga = None
-    carga_informada = carga_bruta is not None and str(carga_bruta).strip() != ""
-    if carga_informada:
-        try:
-            carga = int(carga_bruta)
-        except (TypeError, ValueError):
-            return err('Carga horária prevista inválida')
-        if carga <= 0:
-            return err('Carga horária prevista deve ser maior que zero')
-    ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=d['disciplina_id']).first()
+    if disc_id is None:
+        ex = Alocacao.query.filter_by(
+            turma_id=d['turma_id'], disciplina_id=None, professor_id=d['professor_id'],
+        ).first()
+        if not ex:
+            ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=None).first()
+    else:
+        ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=disc_id).first()
     if ex:
         ex.professor_id = d['professor_id']
-        if carga_informada:
-            ex.carga_horaria_prevista = carga
+        alvo = ex
     else:
-        db.session.add(Alocacao(
+        alvo = Alocacao(
             professor_id=d['professor_id'],
             turma_id=d['turma_id'],
-            disciplina_id=d['disciplina_id'],
-            carga_horaria_prevista=carga if carga_informada else None,
-        ))
+            disciplina_id=disc_id,
+        )
+        db.session.add(alvo)
+        db.session.flush()
+    mensagem = aplicar_campos_carga(alvo, d)
+    if mensagem:
+        return err(mensagem)
     db.session.commit()
     return ok({'mensagem': 'Alocado!'})
 

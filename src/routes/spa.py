@@ -42,6 +42,9 @@ def turma_payload(turma, incluir_alunos=False):
         "escolaNome": turma.escola.nome if turma.escola else None,
         "qtdAlunos": ocupantes_ativos(turma),
         "capacidade": turma.capacidade,
+        "tipoJornada": turma.tipo_jornada,
+        "cargaHorariaDiaria": turma.carga_horaria_diaria,
+        "cargaHorariaAnual": turma.carga_horaria_anual,
         "alocacoes": [
             {
                 "id": a.id,
@@ -50,6 +53,12 @@ def turma_payload(turma, incluir_alunos=False):
                 "disciplinaId": a.disciplina_id,
                 "disciplinaNome": a.disciplina.nome if a.disciplina else None,
                 "cargaHorariaPrevista": a.carga_horaria_prevista,
+                "aulasSemanais": a.aulas_semanais,
+                "duracaoAulaMinutos": a.duracao_aula_minutos,
+                "grade": [
+                    {"diaSemana": h.dia_semana, "quantidadeAulas": h.quantidade_aulas}
+                    for h in sorted(a.horarios or [], key=lambda x: x.dia_semana)
+                ],
             }
             for a in turma.alocacoes
         ],
@@ -263,6 +272,8 @@ def api_dashboard():
                     "disciplinaNome": a.disciplina.nome if a.disciplina else "Educação Infantil",
                     "etapaEnsino": a.turma.etapa_ensino if a.turma else None,
                     "cargaHorariaPrevista": a.carga_horaria_prevista,
+                    "aulasSemanais": a.aulas_semanais,
+                    "duracaoAulaMinutos": a.duracao_aula_minutos,
                 }
                 for a in aloc
             ],

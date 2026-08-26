@@ -402,7 +402,7 @@ function DiarioInfantil({ painel, aba, setAba }) {
   const tabs = [];
   tabs.push(["pareceres", "Pareceres"]);
   if (podeChamada) tabs.push(["aula", "Registrar aula"]);
-  tabs.push(["historico", "Histórico de aulas"]);
+  tabs.push(["historico", "Histórico de registros"]);
   if (painel.docsAdministrativos || painel.docsParecer) tabs.push(["documentos", "Documentos"]);
   const abaAtual = aba === "notas" ? "pareceres" : aba;
 
@@ -517,7 +517,11 @@ export default function Turma() {
         <div>
           <small>{rotuloEtapa(painel.turma.etapaEnsino)} · Diário de classe</small>
           <h3 style={{ margin: "0.15rem 0 0" }}>{painel.turma.nome}</h3>
-          <small>{painel.turma.anoLetivo} · {painel.turma.escolaNome}</small>
+          <small>
+            {painel.turma.anoLetivo} · {painel.turma.escolaNome}
+            {infantil && painel.turma.tipoJornada ? ` · Jornada ${painel.turma.tipoJornada === "INTEGRAL" ? "integral" : "parcial"}` : ""}
+            {infantil && painel.turma.cargaHorariaDiaria != null ? ` · ${painel.turma.cargaHorariaDiaria}h/dia` : ""}
+          </small>
         </div>
         <div className="flex">
           {!painel.podeEditar && <span className="badge badge-light">Somente leitura</span>}

@@ -2,12 +2,17 @@
 
 Não há algoritmo sofisticado: risco = situação já calculada pelo motor de notas;
 pendência de diário = alocação ativa sem nenhum lançamento.
-Carga horária: aulas validadas / carga prevista (sem calendário semanal).
+Carga horária do Fundamental: calendário + grade semanal + aulas validadas.
+Educação Infantil: jornada da turma + dias letivos + registros validados.
 """
+from datetime import date
+
 from src.alunos import SITUACOES_ATIVAS
+from src.calendario import cumprimento_alocacao, cumprimento_turma_ei, indice_dias, indice_grades, ano_letivo_da_turma
 from src.models import (
     Aluno,
     Alocacao,
+    AnoLetivo,
     Disciplina,
     Escola,
     Planejamento,
@@ -21,8 +26,9 @@ from src.notas import calcular_notas_aluno, media_minima_vigente
 
 SITUACOES_RISCO = frozenset({"EM RECUPERAÇÃO", "REPROVADO"})
 LIMITACAO_CALENDARIO = (
-    "Não há calendário semanal no sistema. O percentual de cumprimento usa aulas "
-    "validadas sobre a carga horária total prevista, sem estimar aulas previstas até a data."
+    "Não há calendário letivo configurado. O cumprimento até a data não pode ser "
+    "calculado. O progresso anual usa aulas validadas sobre a carga horária prevista, "
+    "quando ela estiver informada."
 )
 
 
@@ -154,78 +160,113 @@ def resumo_escola(escola_id):
     }
 
 
-def _filtro_disciplina(q, model, disciplina_id):
-    if disciplina_id in (None, 0):
-        return q.filter(model.disciplina_id.is_(None))
-    return q.filter(model.disciplina_id == disciplina_id)
+def percentual(numerador, denominador):
+    if not denominador:
+        return None
+    return round(100.0 * float(numerador) / float(denominador), 1)
 
 
-def resumo_carga_alocacao(aloc):
-    turma = aloc.turma
-    q = RegistroAula.query.filter_by(alocacao_id=aloc.id)
-    if not aloc.id:
-        q = RegistroAula.query.filter_by(professor_id=aloc.professor_id, turma_id=aloc.turma_id)
-        q = _filtro_disciplina(q, RegistroAula, aloc.disciplina_id)
-    aulas = q.all()
-    lancadas = sum(a.quantidade_aulas or 0 for a in aulas)
-    validadas = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "validada")
-    invalidadas = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "invalidada")
-    pendentes = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "pendente")
-    previstas = aloc.carga_horaria_prevista
-    percentual = None
-    if previstas and previstas > 0:
-        percentual = round(100.0 * validadas / previstas, 1)
-    return {
-        "alocacaoId": aloc.id,
-        "professorId": aloc.professor_id,
-        "professorNome": aloc.professor.nome if aloc.professor else None,
-        "turmaId": aloc.turma_id,
-        "turmaNome": turma.nome if turma else None,
-        "disciplinaId": aloc.disciplina_id,
-        "disciplinaNome": (
-            aloc.disciplina.nome if aloc.disciplina
-            else ("Educação Infantil" if turma and turma.etapa_ensino == "infantil" else None)
-        ),
-        "cargaPrevista": previstas,
-        "aulasLancadas": lancadas,
-        "aulasValidadas": validadas,
-        "aulasInvalidadas": invalidadas,
-        "aulasPendentes": pendentes,
-        "percentualCumprido": percentual,
-        "aulasPrevistasAteHoje": None,
-    }
+def resumo_carga_alocacao(aloc, data_ref=None, ano=None, indice=None, grade=None):
+    return cumprimento_alocacao(aloc, data_ref=data_ref, ano=ano, indice=indice, grade=grade)
 
 
-def acompanhamento_escola(escola_id):
+def _cache_anos(turmas):
+    anos_int = {t.ano_letivo for t in turmas if t}
+    mapa = {}
+    if anos_int:
+        for ano in AnoLetivo.query.filter(AnoLetivo.ano.in_(anos_int)).all():
+            mapa[ano.ano] = ano
+    return mapa
+
+
+def acompanhamento_escola(escola_id, data_ref=None):
+    data_ref = data_ref or date.today()
+    turmas = Turma.query.filter_by(escola_id=escola_id, status="ativa").all()
+    anos_por_int = _cache_anos(turmas)
+    anos_usados = {}
+    for t in turmas:
+        ano = anos_por_int.get(t.ano_letivo) or ano_letivo_da_turma(t)
+        if ano:
+            anos_usados[ano.id] = ano
+    indices = {aid: indice_dias(a) for aid, a in anos_usados.items()}
     alocs = (
         Alocacao.query.join(Turma)
         .filter(Turma.escola_id == escola_id, Turma.status == "ativa")
         .all()
     )
-    itens = [resumo_carga_alocacao(a) for a in alocs]
+    grades = indice_grades([a.id for a in alocs])
+    itens = []
+    infantil = []
+    vistos_ei = set()
+    for aloc in alocs:
+        turma = aloc.turma
+        if not turma:
+            continue
+        ano = anos_por_int.get(turma.ano_letivo) or ano_letivo_da_turma(turma)
+        indice = indices.get(ano.id) if ano else {}
+        if turma.etapa_ensino == "infantil":
+            if turma.id not in vistos_ei:
+                infantil.append(cumprimento_turma_ei(turma, data_ref=data_ref, ano=ano, indice=indice))
+                vistos_ei.add(turma.id)
+            continue
+        itens.append(cumprimento_alocacao(
+            aloc,
+            data_ref=data_ref,
+            ano=ano,
+            indice=indice,
+            grade=grades.get(aloc.id, {}),
+        ))
+    for turma in turmas:
+        if turma.etapa_ensino == "infantil" and turma.id not in vistos_ei:
+            ano = anos_por_int.get(turma.ano_letivo) or ano_letivo_da_turma(turma)
+            indice = indices.get(ano.id) if ano else {}
+            infantil.append(cumprimento_turma_ei(turma, data_ref=data_ref, ano=ano, indice=indice))
+            vistos_ei.add(turma.id)
+
     carga_total = sum(i["cargaPrevista"] or 0 for i in itens)
     validadas = sum(i["aulasValidadas"] for i in itens)
     lancadas = sum(i["aulasLancadas"] for i in itens)
     invalidadas = sum(i["aulasInvalidadas"] for i in itens)
-    percentual = round(100.0 * validadas / carga_total, 1) if carga_total else None
+    pendentes = sum(i["aulasPendentes"] for i in itens)
+    previstas_ate = 0
+    tem_previsao = False
+    validadas_previsao = 0
+    for i in itens:
+        if i["aulasPrevistasAteHoje"] is not None:
+            tem_previsao = True
+            previstas_ate += i["aulasPrevistasAteHoje"]
+            validadas_previsao += i["aulasValidadas"]
+    percentual_anual = round(100.0 * validadas / carga_total, 1) if carga_total else None
+    percentual_hoje = percentual(validadas_previsao, previstas_ate) if tem_previsao else None
+    tem_calendario = any(indices.values())
     return {
         "escolaId": escola_id,
+        "dataReferencia": data_ref.isoformat(),
         "itens": itens,
+        "educacaoInfantil": infantil,
         "cargaPrevista": carga_total or None,
         "aulasLancadas": lancadas,
         "aulasValidadas": validadas,
         "aulasInvalidadas": invalidadas,
-        "percentualCumprido": percentual,
-        "limitacaoCalendario": True,
-        "observacaoCalendario": LIMITACAO_CALENDARIO,
+        "aulasPendentes": pendentes,
+        "aulasPrevistasAteHoje": previstas_ate if tem_previsao else None,
+        "percentualCumprido": percentual_anual,
+        "progressoAnual": percentual_anual,
+        "percentualCumprimentoAteHoje": percentual_hoje,
+        "limitacaoCalendario": not tem_calendario,
+        "observacaoCalendario": None if tem_calendario else LIMITACAO_CALENDARIO,
     }
 
 
-def acompanhamento_rede():
+def acompanhamento_rede(data_ref=None):
+    data_ref = data_ref or date.today()
     escolas = Escola.query.order_by(Escola.nome).all()
     lista = []
+    tem_calendario = False
     for e in escolas:
-        r = acompanhamento_escola(e.id)
+        r = acompanhamento_escola(e.id, data_ref=data_ref)
+        if not r["limitacaoCalendario"]:
+            tem_calendario = True
         lista.append({
             "escolaId": e.id,
             "escolaNome": e.nome,
@@ -233,10 +274,15 @@ def acompanhamento_rede():
             "aulasLancadas": r["aulasLancadas"],
             "aulasValidadas": r["aulasValidadas"],
             "aulasInvalidadas": r["aulasInvalidadas"],
+            "aulasPendentes": r.get("aulasPendentes") or 0,
+            "aulasPrevistasAteHoje": r["aulasPrevistasAteHoje"],
             "percentualCumprido": r["percentualCumprido"],
+            "progressoAnual": r["progressoAnual"],
+            "percentualCumprimentoAteHoje": r["percentualCumprimentoAteHoje"],
         })
     return {
         "escolas": lista,
-        "limitacaoCalendario": True,
-        "observacaoCalendario": LIMITACAO_CALENDARIO,
+        "dataReferencia": data_ref.isoformat(),
+        "limitacaoCalendario": not tem_calendario,
+        "observacaoCalendario": None if tem_calendario else LIMITACAO_CALENDARIO,
     }

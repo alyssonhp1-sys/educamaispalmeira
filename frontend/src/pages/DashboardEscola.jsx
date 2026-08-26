@@ -3,8 +3,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
-import { GraficoCarga, TabelaAcompanhamento } from "../components/DiarioAula.jsx";
-import { rotuloEtapa, rotuloSituacaoAluno } from "../ui.js";
+import { GraficoCarga, TabelaAcompanhamento, TabelaEducacaoInfantil } from "../components/DiarioAula.jsx";
+import CalendarioLetivo from "../components/CalendarioLetivo.jsx";
+import { CamposCargaAlocacao, camposCargaDe, payloadCarga } from "../components/CargaAlocacao.jsx";
+import { rotuloEtapa, rotuloJornada, rotuloSituacaoAluno } from "../ui.js";
 
 function alunoAtivo(a) {
   return a.situacao === "ativo" || a.situacao === "cursando";
@@ -205,6 +207,9 @@ export default function DashboardEscola({ data, onReload }) {
         ano_letivo: form.ano_letivo,
         etapa: form.etapa,
         capacidade: form.capacidade || null,
+        tipo_jornada: form.tipo_jornada || null,
+        carga_horaria_diaria: form.carga_horaria_diaria || null,
+        carga_horaria_anual: form.carga_horaria_anual || null,
       }),
     });
     setModal(null);
@@ -264,7 +269,7 @@ export default function DashboardEscola({ data, onReload }) {
             <strong>Nova turma</strong>
             <span>Abrir turma no ano</span>
           </button>
-          <button type="button" className="quick-action" onClick={() => { setForm({}); setTab("professores"); setModal("alocar"); }}>
+          <button type="button" className="quick-action" onClick={() => { setForm(camposCargaDe({})); setTab("professores"); setModal("alocar"); }}>
             <i className="fas fa-chalkboard-teacher" />
             <strong>Professor</strong>
             <span>Vincular à turma</span>
@@ -286,7 +291,7 @@ export default function DashboardEscola({ data, onReload }) {
       {erro && !modal && <div className="alert alert-danger">{erro}</div>}
 
       <div className="tabs">
-        {[["turmas", "Em curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["acompanhamento", "Acompanhamento"], ["docs", "Documentos"]].map(([k, l]) => (
+        {[["turmas", "Em curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["acompanhamento", "Acompanhamento"], ["calendario", "Calendário"], ["docs", "Documentos"]].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -299,6 +304,7 @@ export default function DashboardEscola({ data, onReload }) {
                 <tr>
                   <th>Turma</th>
                   <th>Etapa</th>
+                  <th>Jornada</th>
                   <th>Ano</th>
                   <th>Alunos</th>
                   <th></th>
@@ -309,6 +315,7 @@ export default function DashboardEscola({ data, onReload }) {
                   <tr key={t.id}>
                     <td><strong>{t.nome}</strong></td>
                     <td><span className="badge badge-light">{rotuloEtapa(t.etapaEnsino)}</span></td>
+                    <td>{t.etapaEnsino === "infantil" ? rotuloJornada(t.tipoJornada) : "—"}</td>
                     <td>{t.anoLetivo}</td>
                     <td>
                       {t.qtdAlunos}
@@ -316,6 +323,17 @@ export default function DashboardEscola({ data, onReload }) {
                     </td>
                     <td className="row-actions">
                       <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.id}`)}>Abrir diário</button>
+                      {t.etapaEnsino === "infantil" && (
+                        <button className="btn btn-sm btn-ghost" onClick={() => {
+                          setForm({
+                            id: t.id,
+                            tipo_jornada: t.tipoJornada || "PARCIAL",
+                            carga_horaria_diaria: t.cargaHorariaDiaria || "",
+                            carga_horaria_anual: t.cargaHorariaAnual || "",
+                          });
+                          setModal("jornada");
+                        }}>Jornada</button>
+                      )}
                       <button className="btn btn-sm btn-ghost" onClick={async () => {
                         if (!window.confirm("Encerrar ano desta turma?")) return;
                         await request(`/api/turmas/${t.id}/encerrar`, { method: "POST" });
@@ -328,7 +346,7 @@ export default function DashboardEscola({ data, onReload }) {
                   </tr>
                 ))}
                 {!data.turmas.length && (
-                  <tr><td colSpan="5"><div className="empty-state">Nenhuma turma ativa.</div></td></tr>
+                  <tr><td colSpan="6"><div className="empty-state">Nenhuma turma ativa.</div></td></tr>
                 )}
               </tbody>
             </table>
@@ -434,7 +452,7 @@ export default function DashboardEscola({ data, onReload }) {
         <div className="card">
           <div className="card-header toolbar">
             <span>Professores</span>
-            <button className="btn btn-sm btn-outline" onClick={() => { setForm({}); setModal("alocar"); }}>Vincular</button>
+            <button className="btn btn-sm btn-outline" onClick={() => { setForm(camposCargaDe({})); setModal("alocar"); }}>Vincular</button>
           </div>
           <div className="table-wrap">
             <table>
@@ -489,36 +507,48 @@ export default function DashboardEscola({ data, onReload }) {
         </div>
       )}
 
+      {tab === "calendario" && <CalendarioLetivo somenteLeitura />}
+
       {tab === "acompanhamento" && (
         <section className="section">
           <div className="section-head">
             <div>
               <h2 className="section-title">Acompanhamento pedagógico</h2>
-              <p className="section-sub">Carga prevista, aulas lançadas e validadas por professor e disciplina desta escola.</p>
+              <p className="section-sub">Progresso anual e cumprimento até hoje por turma, disciplina e professor desta escola.</p>
             </div>
           </div>
           {(data.acompanhamentoPedagogico?.limitacaoCalendario) && (
             <div className="alert alert-info mb">
-              {data.acompanhamentoPedagogico.observacaoCalendario || "Sem calendário semanal: o percentual usa aulas validadas sobre a carga total prevista."}
+              {data.acompanhamentoPedagogico.observacaoCalendario || "Sem calendário letivo: o cumprimento até a data não pode ser calculado."}
             </div>
           )}
           <div className="grid-stats mb">
-            <Kpi icon="fa-clock" value={data.acompanhamentoPedagogico?.cargaPrevista ?? "—"} label="Carga prevista" />
-            <Kpi icon="fa-pen" value={data.acompanhamentoPedagogico?.aulasLancadas ?? 0} label="Aulas lançadas" />
+            <Kpi icon="fa-clock" value={data.acompanhamentoPedagogico?.cargaPrevista ?? "—"} label="Carga anual prevista" />
+            <Kpi icon="fa-calendar-check" value={data.acompanhamentoPedagogico?.aulasPrevistasAteHoje ?? "—"} label="Previstas até hoje" />
             <Kpi icon="fa-check" value={data.acompanhamentoPedagogico?.aulasValidadas ?? 0} label="Aulas validadas" />
-            <Kpi icon="fa-percent" value={data.acompanhamentoPedagogico?.percentualCumprido == null ? "—" : `${data.acompanhamentoPedagogico.percentualCumprido}%`} label="% cumprido" />
+            <Kpi icon="fa-percent" value={data.acompanhamentoPedagogico?.percentualCumprimentoAteHoje == null ? "Sem previsão até a data" : `${data.acompanhamentoPedagogico.percentualCumprimentoAteHoje}%`} label="% até hoje" />
           </div>
           <div className="card mb">
-            <div className="card-header">Cumprimento por disciplina</div>
+            <div className="card-header">Cumprimento até hoje</div>
             <div className="card-body">
               <GraficoCarga
                 itens={data.acompanhamentoPedagogico?.itens}
-                rotulo={(i) => `${i.disciplinaNome} · ${i.professorNome}`}
+                rotulo={(i) => `${i.turmaNome} · ${i.disciplinaNome} · ${i.professorNome}`}
               />
             </div>
           </div>
+          <div className="card mb">
+            <TabelaAcompanhamento
+              itens={data.acompanhamentoPedagogico?.itens}
+              onEditar={(i) => {
+                setForm({ ...camposCargaDe(i), alocacaoId: i.alocacaoId });
+                setModal("carga");
+              }}
+            />
+          </div>
           <div className="card">
-            <TabelaAcompanhamento itens={data.acompanhamentoPedagogico?.itens} />
+            <div className="card-header">Educação Infantil</div>
+            <TabelaEducacaoInfantil itens={data.acompanhamentoPedagogico?.educacaoInfantil} />
           </div>
         </section>
       )}
@@ -629,6 +659,20 @@ export default function DashboardEscola({ data, onReload }) {
           <input className="input field" type="number" value={form.ano_letivo || ""} onChange={(e) => setForm({ ...form, ano_letivo: e.target.value })} />
           <label className="label">Capacidade (opcional)</label>
           <input className="input field" type="number" min="1" placeholder="Ilimitada se vazio" value={form.capacidade || ""} onChange={(e) => setForm({ ...form, capacidade: e.target.value })} />
+          {form.etapa === "infantil" && (
+            <>
+              <label className="label">Jornada</label>
+              <select className="input field" value={form.tipo_jornada || ""} onChange={(e) => setForm({ ...form, tipo_jornada: e.target.value })}>
+                <option value="">Não informada</option>
+                <option value="PARCIAL">Parcial</option>
+                <option value="INTEGRAL">Integral</option>
+              </select>
+              <label className="label">Carga diária (horas)</label>
+              <input className="input field" type="number" min="0" step="0.5" placeholder="Ex.: 4 ou 7" value={form.carga_horaria_diaria || ""} onChange={(e) => setForm({ ...form, carga_horaria_diaria: e.target.value })} />
+              <label className="label">Carga anual prevista (horas)</label>
+              <input className="input field" type="number" min="0" step="0.5" value={form.carga_horaria_anual || ""} onChange={(e) => setForm({ ...form, carga_horaria_anual: e.target.value })} />
+            </>
+          )}
         </Modal>
       )}
 
@@ -641,24 +685,49 @@ export default function DashboardEscola({ data, onReload }) {
 
       {modal === "alocar" && (
         <Modal title="Vincular Professor" color="#198754" onClose={() => setModal(null)}
-          footer={<button className="btn btn-success" onClick={async () => { await request("/api/alocacoes", { method: "POST", body: jsonBody(form) }); setModal(null); onReload(); }}>Salvar</button>}>
-          <label className="label">Professor</label>
-          <select className="input field" onChange={(e) => setForm({ ...form, professor_id: e.target.value })}>
-            <option value="">Selecione</option>
-            {data.professores.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          footer={<button className="btn btn-success" onClick={async () => { await request("/api/alocacoes", { method: "POST", body: jsonBody(payloadCarga(form)) }); setModal(null); onReload(); }}>Salvar</button>}>
+          <CamposCargaAlocacao
+            form={form}
+            setForm={setForm}
+            professores={data.professores}
+            turmas={data.turmas}
+            disciplinas={data.disciplinas}
+            infantil={data.turmas.find((t) => String(t.id) === String(form.turma_id))?.etapaEnsino === "infantil"}
+          />
+        </Modal>
+      )}
+
+      {modal === "carga" && (
+        <Modal title="Carga e grade semanal" color="#198754" onClose={() => setModal(null)}
+          footer={<button className="btn btn-success" onClick={async () => {
+            await request(`/api/alocacoes/${form.alocacaoId}`, { method: "PUT", body: jsonBody(payloadCarga(form)) });
+            setModal(null);
+            onReload();
+          }}>Salvar</button>}>
+          <CamposCargaAlocacao form={form} setForm={setForm} />
+        </Modal>
+      )}
+
+      {modal === "jornada" && (
+        <Modal title="Jornada da Educação Infantil" onClose={() => setModal(null)}
+          footer={<button className="btn btn-primary" onClick={async () => {
+            await request(`/api/turmas/${form.id}`, { method: "PUT", body: jsonBody({
+              tipo_jornada: form.tipo_jornada,
+              carga_horaria_diaria: form.carga_horaria_diaria,
+              carga_horaria_anual: form.carga_horaria_anual,
+            }) });
+            setModal(null);
+            onReload();
+          }}>Salvar</button>}>
+          <label className="label">Jornada</label>
+          <select className="input field" value={form.tipo_jornada || ""} onChange={(e) => setForm({ ...form, tipo_jornada: e.target.value })}>
+            <option value="PARCIAL">Parcial</option>
+            <option value="INTEGRAL">Integral</option>
           </select>
-          <label className="label">Disciplina</label>
-          <select className="input field" onChange={(e) => setForm({ ...form, disciplina_id: e.target.value })}>
-            <option value="">Selecione</option>
-            {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
-          </select>
-          <label className="label">Turma</label>
-          <select className="input field" onChange={(e) => setForm({ ...form, turma_id: e.target.value })}>
-            <option value="">Selecione</option>
-            {data.turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-          </select>
-          <label className="label">Carga horária prevista (aulas no ano)</label>
-          <input className="input field" type="number" min="1" placeholder="Opcional" value={form.carga_horaria_prevista || ""} onChange={(e) => setForm({ ...form, carga_horaria_prevista: e.target.value })} />
+          <label className="label">Carga diária (horas)</label>
+          <input className="input field" type="number" min="0" step="0.5" value={form.carga_horaria_diaria || ""} onChange={(e) => setForm({ ...form, carga_horaria_diaria: e.target.value })} />
+          <label className="label">Carga anual prevista (horas)</label>
+          <input className="input field" type="number" min="0" step="0.5" value={form.carga_horaria_anual || ""} onChange={(e) => setForm({ ...form, carga_horaria_anual: e.target.value })} />
         </Modal>
       )}
     </>

@@ -255,6 +255,33 @@ def pode_ver_acompanhamento(user, escola_id=None):
     return False
 
 
+def pode_consultar_calendario(user):
+    return municipal(user) or gestor(user) or coordenador(user) or professor(user)
+
+
+def pode_alterar_calendario(user):
+    return municipal(user)
+
+
+def pode_editar_turma(user, turma):
+    if not turma:
+        return False
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == turma.escola_id
+
+
+def pode_configurar_carga(user, turma=None, aloc=None):
+    if municipal(user):
+        return True
+    alvo = turma
+    if alvo is None and aloc is not None:
+        alvo = aloc.turma
+    if not gestor(user) or not user.escola_id or not alvo:
+        return False
+    return user.escola_id == alvo.escola_id
+
+
 def pode_criar_coordenador(user, escola_id):
     if municipal(user):
         return True

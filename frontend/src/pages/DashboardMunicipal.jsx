@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
-import { GraficoCarga } from "../components/DiarioAula.jsx";
+import { GraficoCarga, rotuloPctAteHoje } from "../components/DiarioAula.jsx";
+import CalendarioLetivo from "../components/CalendarioLetivo.jsx";
+import { CamposCargaAlocacao, camposCargaDe, payloadCarga } from "../components/CargaAlocacao.jsx";
 import { MEDIA_MINIMA_PADRAO } from "../notas.js";
+import { rotuloEtapa } from "../ui.js";
 
 export default function DashboardMunicipal({ data, onReload }) {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const secao = params.get("secao") || "rede";
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const mediaAtual = data.configuracaoAcademica?.mediaMinima ?? MEDIA_MINIMA_PADRAO;
@@ -17,10 +22,23 @@ export default function DashboardMunicipal({ data, onReload }) {
   const [cfgMsg, setCfgMsg] = useState("");
   const [cfgErro, setCfgErro] = useState("");
   const [salvandoCfg, setSalvandoCfg] = useState(false);
+  const [matriz, setMatriz] = useState(null);
+  const [filtroEtapa, setFiltroEtapa] = useState("fundamental");
+  const [filtroAno, setFiltroAno] = useState("");
 
   useEffect(() => {
     setMediaMinima(mediaAtual);
   }, [mediaAtual]);
+
+  useEffect(() => {
+    if (secao !== "matriz") return;
+    const q = new URLSearchParams();
+    if (filtroEtapa) q.set("etapa", filtroEtapa);
+    if (filtroAno) q.set("ano_letivo", filtroAno);
+    request(`/api/matriz-cargas?${q.toString()}`)
+      .then(setMatriz)
+      .catch(() => setMatriz({ itens: [] }));
+  }, [secao, filtroEtapa, filtroAno]);
 
   async function salvarEscola() {
     await request("/api/escolas", {
@@ -74,6 +92,95 @@ export default function DashboardMunicipal({ data, onReload }) {
     if (!window.confirm("Excluir item?")) return;
     await request(`/api/excluir/${tipo}/${id}`, { method: "DELETE" });
     onReload();
+  }
+
+  async function salvarCargaMatriz() {
+    await request(`/api/alocacoes/${form.alocacaoId}`, {
+      method: "PUT",
+      body: jsonBody(payloadCarga(form)),
+    });
+    setModal(null);
+    const q = new URLSearchParams();
+    if (filtroEtapa) q.set("etapa", filtroEtapa);
+    if (filtroAno) q.set("ano_letivo", filtroAno);
+    setMatriz(await request(`/api/matriz-cargas?${q.toString()}`));
+  }
+
+  if (secao === "calendario") {
+    return <CalendarioLetivo somenteLeitura={false} />;
+  }
+
+  if (secao === "matriz") {
+    return (
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Matriz / cargas horárias</h2>
+            <p className="section-sub">Edição da carga na alocação professor + turma + disciplina. Não duplica a matriz curricular.</p>
+          </div>
+        </div>
+        <div className="toolbar mb">
+          <select className="input" value={filtroEtapa} onChange={(e) => setFiltroEtapa(e.target.value)} style={{ maxWidth: 220 }}>
+            <option value="fundamental">Ensino Fundamental</option>
+            <option value="infantil">Educação Infantil</option>
+          </select>
+          <input className="input" type="number" placeholder="Ano/série (ano letivo)" value={filtroAno} onChange={(e) => setFiltroAno(e.target.value)} style={{ maxWidth: 180 }} />
+        </div>
+        <div className="card">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Escola</th>
+                  <th>Turma</th>
+                  <th>Etapa</th>
+                  <th>Disciplina</th>
+                  <th>Professor</th>
+                  <th>Carga anual</th>
+                  <th>Aulas/semana</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(matriz?.itens || []).map((i) => (
+                  <tr key={i.alocacaoId}>
+                    <td>{i.escolaNome}</td>
+                    <td>{i.turmaNome}</td>
+                    <td>{rotuloEtapa(i.etapaEnsino)}</td>
+                    <td>{i.disciplinaNome || "—"}</td>
+                    <td>{i.professorNome}</td>
+                    <td>{i.cargaHorariaNaoConfigurada ? "Não configurada" : (i.cargaHorariaPrevista ?? "—")}</td>
+                    <td>{i.aulasSemanais ?? "—"}</td>
+                    <td>
+                      {i.etapaEnsino !== "infantil" && (
+                        <button className="btn btn-sm btn-outline" onClick={() => { setForm({ ...camposCargaDe(i), alocacaoId: i.alocacaoId }); setModal("carga"); }}>Editar</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!(matriz?.itens || []).length && (
+                  <tr>
+                    <td colSpan="8">
+                      <div className="empty-state">
+                        {filtroEtapa === "infantil"
+                          ? "A carga da Educação Infantil é configurada na turma (jornada e carga diária/anual), não por disciplina."
+                          : "Nenhuma alocação neste filtro."}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {modal === "carga" && (
+          <Modal title="Carga e grade semanal" onClose={() => setModal(null)}
+            footer={<button className="btn btn-primary" onClick={salvarCargaMatriz}>Salvar</button>}>
+            <CamposCargaAlocacao form={form} setForm={setForm} />
+          </Modal>
+        )}
+      </section>
+    );
   }
 
   return (
@@ -145,7 +252,7 @@ export default function DashboardMunicipal({ data, onReload }) {
         <div className="section-head">
           <div>
             <h2 className="section-title">Acompanhamento pedagógico da rede</h2>
-            <p className="section-sub">Percentual de aulas validadas sobre a carga prevista, por escola</p>
+            <p className="section-sub">Cumprimento até hoje (aulas validadas sobre aulas previstas até a data), por escola</p>
           </div>
         </div>
         {(data.acompanhamentoPedagogico?.limitacaoCalendario) && (
@@ -167,9 +274,11 @@ export default function DashboardMunicipal({ data, onReload }) {
               <thead>
                 <tr>
                   <th>Escola</th>
-                  <th>Carga prevista</th>
+                  <th>Carga anual</th>
+                  <th>Previstas até hoje</th>
                   <th>Validadas</th>
-                  <th>% cumprido</th>
+                  <th>Invalidadas</th>
+                  <th>% até hoje</th>
                   <th></th>
                 </tr>
               </thead>
@@ -178,15 +287,17 @@ export default function DashboardMunicipal({ data, onReload }) {
                   <tr key={e.escolaId}>
                     <td><strong>{e.escolaNome}</strong></td>
                     <td>{e.cargaPrevista ?? "—"}</td>
+                    <td>{e.aulasPrevistasAteHoje ?? "—"}</td>
                     <td>{e.aulasValidadas}</td>
-                    <td>{e.percentualCumprido == null ? "—" : `${e.percentualCumprido}%`}</td>
+                    <td>{e.aulasInvalidadas}</td>
+                    <td>{rotuloPctAteHoje(e)}</td>
                     <td className="row-actions">
                       <button className="btn btn-sm btn-outline" onClick={() => nav(`/monitorar/${e.escolaId}`)}>Ver escola</button>
                     </td>
                   </tr>
                 ))}
                 {!(data.acompanhamentoPedagogico?.escolas || []).length && (
-                  <tr><td colSpan="5"><div className="empty-state">Nenhuma escola na rede.</div></td></tr>
+                  <tr><td colSpan="7"><div className="empty-state">Nenhuma escola na rede.</div></td></tr>
                 )}
               </tbody>
             </table>

@@ -131,12 +131,22 @@ def criar_registro_aula(user, turma, disciplina_id, dados):
     if not data:
         return None, "Informe a data da aula (AAAA-MM-DD).", 400
     if not bimestre:
+        from src.calendario import periodo_da_data
+        info = periodo_da_data(data)
+        if info.get("periodo"):
+            bimestre = info["periodo"]["numero"]
+    if not bimestre:
         return None, "Informe o bimestre (1 a 4).", 400
     if quantidade is None:
         return None, "A quantidade de aulas deve ser maior que zero.", 400
+    infantil = turma.etapa_ensino == "infantil"
     if not conteudo:
+        if infantil:
+            return None, "Informe as experiências/atividades desenvolvidas.", 400
         return None, "Informe o conteúdo ministrado.", 400
     if not metodologia:
+        if infantil:
+            return None, "Informe as estratégias/metodologia.", 400
         return None, "Informe a metodologia.", 400
 
     disc_store = disciplina_armazenada(turma, disciplina_id)
