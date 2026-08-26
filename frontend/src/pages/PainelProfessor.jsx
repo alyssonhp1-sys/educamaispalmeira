@@ -1,11 +1,19 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
 import { classeStatusPlano, rotuloStatusPlano } from "../ui.js";
 
 export default function PainelProfessor({ data, onReload }) {
   const nav = useNavigate();
-  const [secao, setSecao] = useState("diarios");
+  const [params, setParams] = useSearchParams();
+  const secao = params.get("secao") || "diarios";
+  function setSecao(k) {
+    const next = new URLSearchParams(params);
+    if (!k || k === "diarios") next.delete("secao");
+    else next.set("secao", k);
+    setParams(next, { replace: true });
+  }
   const [tab, setTab] = useState("ativos");
   const [form, setForm] = useState({
     turma_id: data.alocacoes[0]?.turmaId || "",
@@ -20,6 +28,16 @@ export default function PainelProfessor({ data, onReload }) {
     if (!turmasUnicas.some((t) => t.turmaId === a.turmaId)) {
       turmasUnicas.push(a);
     }
+  });
+
+  const porTurma = [];
+  data.alocacoes.forEach((a) => {
+    let g = porTurma.find((x) => x.turmaId === a.turmaId);
+    if (!g) {
+      g = { turmaId: a.turmaId, turmaNome: a.turmaNome, disciplinas: [] };
+      porTurma.push(g);
+    }
+    g.disciplinas.push(a);
   });
 
   async function enviar() {
@@ -64,50 +82,62 @@ export default function PainelProfessor({ data, onReload }) {
 
   return (
     <>
-      <div className="hero prof">
+      <div className="page-head">
         <div>
-          <p className="kicker">Painel do professor · Educa+ Palmeira</p>
-          <h2>Olá, {data.usuario.professorNome || data.usuario.nome}</h2>
-          <div className="muted"><i className="fas fa-school" /> {data.escolaNome}</div>
+          <p className="kicker">Painel do professor</p>
+          <h1 className="page-title">Olá, {data.usuario.professorNome || data.usuario.nome}</h1>
+          <p className="page-meta">{data.escolaNome}</p>
         </div>
-        <span className="badge badge-light">Docente</span>
       </div>
 
       <div className="grid-stats mb">
-        <div className="stat"><h2>{turmasUnicas.length}</h2><p>Turmas</p></div>
-        <div className="stat"><h2>{data.alocacoes.length}</h2><p>Disciplinas alocadas</p></div>
-        <div className="stat"><h2>{(data.planejamentos || []).length}</h2><p>Planos ativos</p></div>
-        <div className="stat"><h2>{devolvidos.length}</h2><p>Com feedback</p></div>
+        <Kpi icon="fa-chalkboard" value={turmasUnicas.length} label="Minhas turmas" />
+        <Kpi icon="fa-book" value={data.alocacoes.length} label="Disciplinas" />
+        <Kpi icon="fa-clipboard-list" value={(data.planejamentos || []).length} label="Planos ativos" />
+        <Kpi icon="fa-comment-dots" value={devolvidos.length} label="Com feedback" tone={devolvidos.length ? "accent" : undefined} />
       </div>
 
       {msg && <div className="alert alert-success">{msg}</div>}
       {erro && <div className="alert alert-danger">{erro}</div>}
 
       <div className="tabs">
-        <button className={`tab ${secao === "diarios" ? "active" : ""}`} onClick={() => setSecao("diarios")}>Turmas, notas e faltas</button>
-        <button className={`tab ${secao === "planos" ? "active" : ""}`} onClick={() => setSecao("planos")}>Planejamentos e feedback</button>
+        <button className={`tab ${secao === "diarios" ? "active" : ""}`} onClick={() => setSecao("diarios")}>Minhas turmas</button>
+        <button className={`tab ${secao === "planos" ? "active" : ""}`} onClick={() => setSecao("planos")}>Planejamento</button>
       </div>
 
       {secao === "diarios" && (
-        <div className="card">
-          <div className="card-header">Diários das suas alocações</div>
-          <div className="card-body">
-            {!data.alocacoes.length && <p className="muted">Nenhuma turma vinculada a este professor.</p>}
-            {data.alocacoes.map((a) => (
-              <div className="class-item" key={a.id}>
-                <div>
-                  <strong>{a.disciplinaNome}</strong>
-                  <div className="muted">{a.turmaNome}</div>
-                </div>
-                <div className="flex" style={{ flexWrap: "wrap" }}>
-                  <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=notas`)}>Notas</button>
-                  <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=frequencia`)}>Faltas</button>
-                  <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=documentos`)}>Relatórios</button>
-                </div>
-              </div>
-            ))}
+        <section className="section">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Qual turma acessar?</h2>
+              <p className="section-sub">Notas, faltas e relatórios por disciplina</p>
+            </div>
           </div>
-        </div>
+          {!porTurma.length && <div className="empty-state">Nenhuma turma vinculada a este professor.</div>}
+          {porTurma.map((turma) => (
+            <article className="card turma-card mb" key={turma.turmaId}>
+              <div className="card-body">
+                <div className="turma-card-head">
+                  <h3>{turma.turmaNome}</h3>
+                  <span className="muted">{turma.disciplinas.length} disciplina{turma.disciplinas.length === 1 ? "" : "s"}</span>
+                </div>
+                {turma.disciplinas.map((a) => (
+                  <div className="aloc-row" key={a.id}>
+                    <div>
+                      <strong>{a.disciplinaNome}</strong>
+                      <div className="muted">Diário da disciplina</div>
+                    </div>
+                    <div className="row-actions">
+                      <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=notas`)}>Notas</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=frequencia`)}>Faltas</button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => nav(`/turma/${a.turmaId}?aba=documentos`)}>Relatórios</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+        </section>
       )}
 
       {secao === "planos" && (
@@ -159,7 +189,7 @@ export default function PainelProfessor({ data, onReload }) {
                 <button className="btn btn-sm btn-light mt" onClick={() => arquivar(p.id)}><i className="fas fa-archive" /> Arquivar</button>
               </div>
             ))}
-            {!lista.length && <div className="card"><div className="card-body muted">Nenhum planejamento nesta lista.</div></div>}
+            {!lista.length && <div className="empty-state">Nenhum planejamento nesta lista.</div>}
           </div>
         </div>
       )}

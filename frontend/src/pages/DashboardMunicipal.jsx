@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
+import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
 import { MEDIA_MINIMA_PADRAO } from "../notas.js";
 
@@ -76,92 +77,125 @@ export default function DashboardMunicipal({ data, onReload }) {
 
   return (
     <>
-      <div className="toolbar mb">
+      <div className="page-head">
         <div>
-          <p className="kicker">Secretaria Municipal de Educação · Palmeira do Piauí</p>
-          <h1 className="page-title">Painel da rede municipal</h1>
-          <p className="muted">Educa+ Palmeira — visão consolidada das escolas, matrículas e critério de aprovação.</p>
-        </div>
-        <button className="btn btn-success" onClick={() => { setForm({ ofertaInfantil: true, ofertaFundamental: true }); setModal("escola"); }}>
-          <i className="fas fa-plus-circle" /> Cadastrar Escola
-        </button>
-      </div>
-
-      <div className="grid-stats mb">
-        <div className="stat"><h2>{ind.totalEscolas ?? data.escolas.length}</h2><p>Escolas</p></div>
-        <div className="stat"><h2>{ind.totalAlunos ?? data.totalAlunos ?? 0}</h2><p>Alunos</p></div>
-        <div className="stat click" onClick={() => setModal("profs")}><h2>{ind.totalProfessores ?? data.professores.length}</h2><p>Professores</p></div>
-        <div className="stat"><h2>{ind.turmasAtivas ?? 0}</h2><p>Turmas ativas</p></div>
-        <div className="stat click" onClick={() => setModal("gestores")}><h2>{data.gestores.length}</h2><p>Dirigentes escolares</p></div>
-        <div className="stat click" onClick={() => setModal("coords")}><h2>{data.coordenadores.length}</h2><p>Coordenadores</p></div>
-        <div className="stat"><h2>{ind.alunosEmRisco ?? 0}</h2><p>Alunos em risco</p></div>
-        <div className="stat"><h2>{(ind.mediaMinima ?? mediaAtual).toString().replace(".", ",")}</h2><p>Média mínima</p></div>
-      </div>
-
-      <div className="card mb">
-        <div className="card-header"><i className="fas fa-graduation-cap" /> Configurações Acadêmicas</div>
-        <div className="card-body">
-          <p className="muted">Critério de aprovação vigente na rede municipal. Alunos ativos: {ind.alunosAtivos ?? "—"}. Sem turma: {ind.alunosSemTurma ?? "—"}. Planos em análise: {ind.planejamentosPendentes ?? "—"}.</p>
-          {cfgMsg && <div className="alert alert-success">{cfgMsg}</div>}
-          {cfgErro && <div className="alert alert-danger">{cfgErro}</div>}
-          <div className="grid grid-2">
-            <div>
-              <label className="label">Média mínima para aprovação</label>
-              <input
-                className="input field"
-                type="number"
-                min="0"
-                max="10"
-                step="0.1"
-                value={mediaMinima}
-                onChange={(e) => setMediaMinima(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="label">Confirme sua senha</label>
-              <input
-                className="input field"
-                type="password"
-                autoComplete="current-password"
-                value={senhaConfirmacao}
-                onChange={(e) => setSenhaConfirmacao(e.target.value)}
-                placeholder="Necessária para salvar"
-              />
-            </div>
-          </div>
-          <div className="flex-end">
-            <button className="btn btn-primary" disabled={salvandoCfg} onClick={salvarConfigAcademica}>
-              {salvandoCfg ? "Salvando..." : "Salvar configuração"}
-            </button>
-          </div>
+          <p className="kicker">Secretaria Municipal de Educação</p>
+          <h1 className="page-title">Visão da rede</h1>
+          <p className="page-meta">Palmeira do Piauí — escolas, matrículas e critério de aprovação</p>
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header"><i className="fas fa-list" /> Escolas da rede de Palmeira do Piauí</div>
-        <table>
-          <thead><tr><th>INEP</th><th>Escola</th><th></th></tr></thead>
-          <tbody>
-            {data.escolas.map((e) => (
-              <tr key={e.id}>
-                <td><span className="badge">{e.inep}</span></td>
-                <td><strong>{e.nome}</strong></td>
-                <td>
-                  <div className="row-actions">
-                    <button className="btn btn-sm btn-light" title="Configurar" onClick={() => { setForm(e); setModal("config"); }}><i className="fas fa-cog" /></button>
-                    <button className="btn btn-sm btn-primary" onClick={() => nav(`/monitorar/${e.id}`)}><i className="fas fa-eye" /></button>
-                    <button className="btn btn-sm btn-outline" onClick={async () => { const r = await request(`/api/escolas/${e.id}/diretor`, { method: "POST" }); alert(r.mensagem); onReload(); }}><i className="fas fa-user-shield" /></button>
-                    <button className="btn btn-sm btn-outline" onClick={() => { setForm({ escolaId: e.id }); setModal("coord"); }}><i className="fas fa-user-tie" /></button>
-                    <button className="btn btn-sm btn-success" onClick={() => { setForm({ escolaId: e.id }); setModal("prof"); }}><i className="fas fa-chalkboard-teacher" /></button>
-                    <button className="btn btn-sm btn-danger" onClick={() => excluir("escola", e.id)}><i className="fas fa-trash" /></button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {!data.escolas.length && <tr><td colSpan="3" className="muted" style={{ textAlign: "center" }}>Nenhuma escola cadastrada na rede.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <section className="section">
+        <div className="section-head">
+          <h2 className="section-title">Indicadores da rede</h2>
+        </div>
+        <div className="grid-stats">
+          <Kpi icon="fa-school" value={ind.totalEscolas ?? data.escolas.length} label="Escolas" />
+          <Kpi icon="fa-user-check" value={ind.alunosAtivos ?? data.totalAlunos ?? 0} label="Alunos ativos" />
+          <Kpi icon="fa-chalkboard" value={ind.turmasAtivas ?? 0} label="Turmas ativas" />
+          <Kpi icon="fa-chalkboard-teacher" value={ind.totalProfessores ?? data.professores.length} label="Professores" onClick={() => setModal("profs")} />
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Escolas</h2>
+            <p className="section-sub">Unidades da rede municipal</p>
+          </div>
+          <button className="btn btn-primary" onClick={() => { setForm({ ofertaInfantil: true, ofertaFundamental: true }); setModal("escola"); }}>
+            Cadastrar escola
+          </button>
+        </div>
+        <div className="meta-links mb">
+          <button type="button" className="text-link" onClick={() => setModal("gestores")}>{data.gestores.length} dirigentes escolares</button>
+          <button type="button" className="text-link" onClick={() => setModal("coords")}>{data.coordenadores.length} coordenadores</button>
+          <button type="button" className="text-link" onClick={() => setModal("profs")}>{(ind.totalProfessores ?? data.professores.length)} professores</button>
+        </div>
+        <div className="card">
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>INEP</th><th>Escola</th><th></th></tr></thead>
+              <tbody>
+                {data.escolas.map((e) => (
+                  <tr key={e.id}>
+                    <td><span className="badge badge-light">{e.inep}</span></td>
+                    <td><strong>{e.nome}</strong></td>
+                    <td>
+                      <div className="row-actions">
+                        <button className="btn btn-sm btn-outline" onClick={() => nav(`/monitorar/${e.id}`)}>Monitorar</button>
+                        <button className="btn btn-sm btn-ghost" title="Configurar etapas" onClick={() => { setForm(e); setModal("config"); }}><i className="fas fa-cog" /></button>
+                        <button className="btn btn-sm btn-ghost" title="Gerar diretor" onClick={async () => { const r = await request(`/api/escolas/${e.id}/diretor`, { method: "POST" }); alert(r.mensagem); onReload(); }}><i className="fas fa-user-shield" /></button>
+                        <button className="btn btn-sm btn-ghost" title="Adicionar coordenador" onClick={() => { setForm({ escolaId: e.id }); setModal("coord"); }}><i className="fas fa-user-tie" /></button>
+                        <button className="btn btn-sm btn-ghost" title="Adicionar professor" onClick={() => { setForm({ escolaId: e.id }); setModal("prof"); }}><i className="fas fa-chalkboard-teacher" /></button>
+                        <button className="btn btn-sm btn-ghost" title="Excluir" onClick={() => excluir("escola", e.id)}><i className="fas fa-trash" /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {!data.escolas.length && <tr><td colSpan="3"><div className="empty-state">Nenhuma escola cadastrada na rede.</div></td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h2 className="section-title">Indicadores pedagógicos</h2>
+        </div>
+        <div className="grid-stats">
+          <Kpi icon="fa-exclamation-circle" value={ind.alunosEmRisco ?? 0} label="Alunos em risco" tone={(ind.alunosEmRisco ?? 0) > 0 ? "warn" : undefined} />
+          <Kpi icon="fa-user-clock" value={ind.alunosSemTurma ?? 0} label="Sem turma" tone={(ind.alunosSemTurma ?? 0) > 0 ? "accent" : undefined} />
+          <Kpi icon="fa-clipboard-list" value={ind.planejamentosPendentes ?? 0} label="Planos em análise" />
+          <Kpi icon="fa-balance-scale" value={(ind.mediaMinima ?? mediaAtual).toString().replace(".", ",")} label="Média mínima" />
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Configurações</h2>
+            <p className="section-sub">Critério de aprovação vigente na rede</p>
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-body">
+            {cfgMsg && <div className="alert alert-success">{cfgMsg}</div>}
+            {cfgErro && <div className="alert alert-danger">{cfgErro}</div>}
+            <div className="grid grid-2">
+              <div>
+                <label className="label">Média mínima para aprovação</label>
+                <input
+                  className="input field"
+                  type="number"
+                  min="0"
+                  max="10"
+                  step="0.1"
+                  value={mediaMinima}
+                  onChange={(e) => setMediaMinima(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label">Confirme sua senha</label>
+                <input
+                  className="input field"
+                  type="password"
+                  autoComplete="current-password"
+                  value={senhaConfirmacao}
+                  onChange={(e) => setSenhaConfirmacao(e.target.value)}
+                  placeholder="Necessária para salvar"
+                />
+              </div>
+            </div>
+            <div className="flex-end">
+              <button className="btn btn-outline" disabled={salvandoCfg} onClick={salvarConfigAcademica}>
+                {salvandoCfg ? "Salvando..." : "Salvar configuração"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {modal === "escola" && (
         <Modal title="Nova Escola" color="#198754" onClose={() => setModal(null)}

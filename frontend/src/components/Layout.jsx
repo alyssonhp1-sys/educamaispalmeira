@@ -1,14 +1,17 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import Modal from "./Modal.jsx";
 import { request, jsonBody } from "../api.js";
 import { rotuloPapel } from "../ui.js";
+import { itensNavegacao, navAtivo } from "../nav.js";
 
-export default function Layout({ user, onLogout, onUserUpdate, children }) {
+export default function Layout({ user, onLogout, children }) {
+  const location = useLocation();
   const [senhaOpen, setSenhaOpen] = useState(false);
   const [form, setForm] = useState({ senhaAtual: "", novaSenha: "", confirmarSenha: "" });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const itens = itensNavegacao(user?.papel);
 
   async function salvarSenha(e) {
     e.preventDefault();
@@ -28,22 +31,35 @@ export default function Layout({ user, onLogout, onUserUpdate, children }) {
       <nav className="navbar">
         <div className="navbar-inner">
           <Link className="brand" to="/">
-            <img src="/static/img/logo.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
+            <span className="brand-mark">
+              <img src="/static/img/logo2.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
+            </span>
             <span className="brand-text">
               <strong>Educa+ <span>Palmeira</span></strong>
               <small>Secretaria Municipal de Educação</small>
             </span>
           </Link>
+          <div className="nav-links" aria-label="Seções">
+            {itens.map((item) => (
+              <Link
+                key={item.label}
+                to={item.to}
+                className={`nav-link${navAtivo(item, location.pathname, location.search) ? " active" : ""}`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
           <div className="nav-actions">
             <div className="user-chip">
               <small>{rotuloPapel(user?.papel)}</small>
               <strong>{user?.nome || user?.login}</strong>
             </div>
-            <button className="btn btn-light" title="Alterar senha" onClick={() => setSenhaOpen(true)}>
+            <button className="btn btn-ghost" title="Alterar senha" onClick={() => setSenhaOpen(true)}>
               <i className="fas fa-cog" />
             </button>
-            <button className="btn btn-outline-danger" title="Sair" onClick={onLogout}>
-              <i className="fas fa-sign-out-alt" />
+            <button className="btn-logout" title="Sair" onClick={onLogout}>
+              Sair
             </button>
           </div>
         </div>

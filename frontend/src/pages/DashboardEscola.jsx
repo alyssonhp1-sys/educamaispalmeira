@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
+import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
 import { rotuloEtapa, rotuloSituacaoAluno } from "../ui.js";
 
@@ -29,33 +30,82 @@ function fichaDe(a = {}) {
   };
 }
 
-function CamposFicha({ form, setForm }) {
+function Campo({ label, children, span }) {
+  return (
+    <div className={`ficha-field${span ? " span" : ""}`}>
+      <label className="label">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function CamposFicha({ form, setForm, turmas }) {
   function set(k, v) {
     setForm({ ...form, [k]: v });
   }
   return (
-    <div className="grid grid-2">
-      <div><label className="label">Nome</label><input className="input field" value={form.nome || ""} onChange={(e) => set("nome", e.target.value)} /></div>
-      <div><label className="label">CPF</label><input className="input field" value={form.cpf || ""} onChange={(e) => set("cpf", e.target.value)} /></div>
-      <div><label className="label">Nascimento</label><input className="input field" type="date" value={form.data_nascimento || ""} onChange={(e) => set("data_nascimento", e.target.value)} /></div>
-      <div><label className="label">Local de nascimento</label><input className="input field" value={form.local_nascimento || ""} onChange={(e) => set("local_nascimento", e.target.value)} /></div>
-      <div><label className="label">Endereço</label><input className="input field" value={form.endereco || ""} onChange={(e) => set("endereco", e.target.value)} /></div>
-      <div><label className="label">Telefone</label><input className="input field" value={form.telefone || ""} onChange={(e) => set("telefone", e.target.value)} /></div>
-      <div><label className="label">Nome da mãe / responsável</label><input className="input field" value={form.nome_mae || ""} onChange={(e) => set("nome_mae", e.target.value)} /></div>
-      <div><label className="label">Profissão da mãe</label><input className="input field" value={form.prof_mae || ""} onChange={(e) => set("prof_mae", e.target.value)} /></div>
-      <div><label className="label">Nome do pai / responsável</label><input className="input field" value={form.nome_pai || ""} onChange={(e) => set("nome_pai", e.target.value)} /></div>
-      <div><label className="label">Profissão do pai</label><input className="input field" value={form.prof_pai || ""} onChange={(e) => set("prof_pai", e.target.value)} /></div>
-      <div><label className="label">Alergia</label><input className="input field" value={form.tem_alergia || ""} onChange={(e) => set("tem_alergia", e.target.value)} /></div>
-      <div><label className="label">Deficiência</label><input className="input field" value={form.tem_deficiencia || ""} onChange={(e) => set("tem_deficiencia", e.target.value)} /></div>
-      <div><label className="label">Rota de transporte</label><input className="input field" value={form.rota_transporte || ""} onChange={(e) => set("rota_transporte", e.target.value)} /></div>
-      <div><label className="label">NIS / Bolsa</label><input className="input field" value={form.nis_bolsa || ""} onChange={(e) => set("nis_bolsa", e.target.value)} /></div>
+    <div className="ficha">
+      <section className="ficha-sec">
+        <h3 className="ficha-title">Dados do aluno</h3>
+        <div className="ficha-grid">
+          <Campo label="Nome"><input className="input" value={form.nome || ""} onChange={(e) => set("nome", e.target.value)} /></Campo>
+          <Campo label="CPF"><input className="input" value={form.cpf || ""} onChange={(e) => set("cpf", e.target.value)} /></Campo>
+          <Campo label="Nascimento"><input className="input" type="date" value={form.data_nascimento || ""} onChange={(e) => set("data_nascimento", e.target.value)} /></Campo>
+          <Campo label="Local de nascimento"><input className="input" value={form.local_nascimento || ""} onChange={(e) => set("local_nascimento", e.target.value)} /></Campo>
+        </div>
+      </section>
+      <section className="ficha-sec">
+        <h3 className="ficha-title">Contato</h3>
+        <div className="ficha-grid">
+          <Campo label="Endereço"><input className="input" value={form.endereco || ""} onChange={(e) => set("endereco", e.target.value)} /></Campo>
+          <Campo label="Telefone"><input className="input" value={form.telefone || ""} onChange={(e) => set("telefone", e.target.value)} /></Campo>
+        </div>
+      </section>
+      <section className="ficha-sec">
+        <h3 className="ficha-title">Responsáveis</h3>
+        <div className="ficha-grid">
+          <Campo label="Nome da mãe / responsável"><input className="input" value={form.nome_mae || ""} onChange={(e) => set("nome_mae", e.target.value)} /></Campo>
+          <Campo label="Profissão da mãe"><input className="input" value={form.prof_mae || ""} onChange={(e) => set("prof_mae", e.target.value)} /></Campo>
+          <Campo label="Nome do pai / responsável"><input className="input" value={form.nome_pai || ""} onChange={(e) => set("nome_pai", e.target.value)} /></Campo>
+          <Campo label="Profissão do pai"><input className="input" value={form.prof_pai || ""} onChange={(e) => set("prof_pai", e.target.value)} /></Campo>
+        </div>
+      </section>
+      <section className="ficha-sec">
+        <h3 className="ficha-title">Informações complementares</h3>
+        <div className="ficha-grid">
+          <Campo label="Alergia"><input className="input" value={form.tem_alergia || ""} onChange={(e) => set("tem_alergia", e.target.value)} /></Campo>
+          <Campo label="Deficiência"><input className="input" value={form.tem_deficiencia || ""} onChange={(e) => set("tem_deficiencia", e.target.value)} /></Campo>
+          <Campo label="Rota de transporte"><input className="input" value={form.rota_transporte || ""} onChange={(e) => set("rota_transporte", e.target.value)} /></Campo>
+          <Campo label="NIS / Bolsa"><input className="input" value={form.nis_bolsa || ""} onChange={(e) => set("nis_bolsa", e.target.value)} /></Campo>
+        </div>
+      </section>
+      {turmas && (
+        <section className="ficha-sec">
+          <h3 className="ficha-title">Enturmação</h3>
+          <div className="ficha-grid">
+            <Campo label="Turma (opcional — pode enturmar depois)" span>
+              <select className="input" value={form.turma_id || ""} onChange={(e) => set("turma_id", e.target.value)}>
+                <option value="">Aguardando enturmação</option>
+                {turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+              </select>
+            </Campo>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
 
 export default function DashboardEscola({ data, onReload }) {
   const nav = useNavigate();
-  const [tab, setTab] = useState("turmas");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("secao") || "turmas";
+  function setTab(k) {
+    const next = new URLSearchParams(params);
+    if (!k || k === "turmas") next.delete("secao");
+    else next.set("secao", k);
+    setParams(next, { replace: true });
+  }
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const [busca, setBusca] = useState([]);
@@ -67,6 +117,12 @@ export default function DashboardEscola({ data, onReload }) {
   const [relTurma, setRelTurma] = useState(data.turmas[0]?.id || "");
   const [relDisc, setRelDisc] = useState(data.disciplinas[0]?.id || "");
   const ind = data.indicadores || {};
+  const anosLetivos = [...new Set((data.turmas || []).map((t) => t.anoLetivo).filter(Boolean))];
+  const periodo = anosLetivos.length === 1
+    ? `Ano letivo ${anosLetivos[0]}`
+    : anosLetivos.length > 1
+      ? `Anos ${anosLetivos.join(" · ")}`
+      : "";
 
   const aguardando = useMemo(
     () => (data.alunos || []).filter((a) => !a.turmaId && alunoAtivo(a)),
@@ -167,78 +223,139 @@ export default function DashboardEscola({ data, onReload }) {
 
   return (
     <>
-      <div className="hero escola">
+      <div className="page-head">
         <div>
-          <p className="kicker">Gestão escolar · Educa+ Palmeira</p>
-          <h2 style={{ margin: "0.2rem 0" }}>{data.escola.nome}</h2>
-          <span className="badge">INEP: {data.escola.inep}</span>
-        </div>
-        <div className="flex">
-          <button className="btn btn-primary" onClick={() => { setErro(""); setForm(fichaDe({ turma_id: data.turmas[0]?.id })); setModal("matricula"); }}>
-            <i className="fas fa-user-plus" /> Matricular Aluno
-          </button>
-          <button className="btn btn-outline" onClick={() => { setForm({ ano_letivo: new Date().getFullYear(), etapa: data.escola.ofertaFundamental ? "fundamental" : "infantil" }); setModal("turma"); }}>
-            <i className="fas fa-plus" /> Nova Turma
-          </button>
+          <p className="kicker">Gestão escolar</p>
+          <h1 className="page-title">{data.escola.nome}</h1>
+          <p className="page-meta">
+            INEP {data.escola.inep}
+            {periodo ? ` · ${periodo}` : ""}
+          </p>
         </div>
       </div>
 
       <div className="grid-stats mb">
-        <div className="stat"><h2>{ind.totalAlunos ?? (data.alunos || []).length}</h2><p>Alunos</p></div>
-        <div className="stat"><h2>{ind.alunosAtivos ?? 0}</h2><p>Ativos</p></div>
-        <div className="stat"><h2>{ind.alunosInativos ?? 0}</h2><p>Inativos</p></div>
-        <div className="stat"><h2>{ind.alunosSemTurma ?? aguardando.length}</h2><p>Sem turma</p></div>
-        <div className="stat"><h2>{ind.totalProfessores ?? data.professores.length}</h2><p>Professores</p></div>
-        <div className="stat"><h2>{ind.turmasAtivas ?? data.turmas.length}</h2><p>Turmas</p></div>
+        <Kpi icon="fa-user-check" value={ind.alunosAtivos ?? 0} label="Alunos ativos" />
+        <Kpi icon="fa-chalkboard" value={ind.turmasAtivas ?? data.turmas.length} label="Turmas" />
+        <Kpi icon="fa-chalkboard-teacher" value={ind.totalProfessores ?? data.professores.length} label="Professores" />
+        <Kpi
+          icon="fa-user-clock"
+          value={ind.alunosSemTurma ?? aguardando.length}
+          label="Sem turma"
+          tone={(ind.alunosSemTurma ?? aguardando.length) > 0 ? "accent" : undefined}
+        />
+        <Kpi icon="fa-users" value={ind.totalAlunos ?? (data.alunos || []).length} label="Alunos (total)" />
+        <Kpi icon="fa-user-minus" value={ind.alunosInativos ?? 0} label="Inativos" />
       </div>
+
+      <section className="section">
+        <div className="section-head">
+          <h2 className="section-title">Ações rápidas</h2>
+        </div>
+        <div className="quick-actions">
+          <button type="button" className="quick-action primary" onClick={() => { setErro(""); setForm(fichaDe({ turma_id: data.turmas[0]?.id })); setModal("matricula"); }}>
+            <i className="fas fa-user-plus" />
+            <strong>Novo aluno</strong>
+            <span>Matricular na escola</span>
+          </button>
+          <button type="button" className="quick-action" onClick={() => { setForm({ ano_letivo: new Date().getFullYear(), etapa: data.escola.ofertaFundamental ? "fundamental" : "infantil" }); setModal("turma"); }}>
+            <i className="fas fa-plus" />
+            <strong>Nova turma</strong>
+            <span>Abrir turma no ano</span>
+          </button>
+          <button type="button" className="quick-action" onClick={() => { setForm({}); setTab("professores"); setModal("alocar"); }}>
+            <i className="fas fa-chalkboard-teacher" />
+            <strong>Professor</strong>
+            <span>Vincular à turma</span>
+          </button>
+          <button type="button" className="quick-action" onClick={() => { setTab("alunos"); setFiltro("semturma"); }}>
+            <i className="fas fa-link" />
+            <strong>Enturmação</strong>
+            <span>{aguardando.length ? `${aguardando.length} aguardando` : "Nenhum pendente"}</span>
+          </button>
+          <button type="button" className="quick-action" onClick={() => setTab("docs")}>
+            <i className="fas fa-file-alt" />
+            <strong>Documentos</strong>
+            <span>Boletins e declarações</span>
+          </button>
+        </div>
+      </section>
 
       {msg && <div className="alert alert-success">{msg}</div>}
       {erro && !modal && <div className="alert alert-danger">{erro}</div>}
 
       <div className="tabs">
-        {[["turmas", "Em Curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["docs", "Documentos"]].map(([k, l]) => (
+        {[["turmas", "Em curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["docs", "Documentos"]].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
 
       {tab === "turmas" && (
-        <div className="grid grid-3">
-          {data.turmas.map((t) => (
-            <div className="card" key={t.id}>
-              <div className="card-body">
-                <div className="toolbar">
-                  <h4 style={{ margin: 0 }}>{t.nome} <span className="badge badge-light">{rotuloEtapa(t.etapaEnsino)}</span></h4>
-                  <button className="btn btn-sm btn-outline-danger" onClick={() => excluir("turma", t.id)}><i className="fas fa-trash-alt" /></button>
-                </div>
-                <p className="muted">
-                  {t.anoLetivo} • {t.qtdAlunos} alunos
-                  {t.capacidade ? ` • capacidade ${t.capacidade}` : ""}
-                </p>
-                <div className="flex">
-                  <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.id}`)}>Abrir diário</button>
-                  <button className="btn btn-sm btn-outline" onClick={async () => {
-                    if (!window.confirm("Encerrar ano desta turma?")) return;
-                    await request(`/api/turmas/${t.id}/encerrar`, { method: "POST" });
-                    onReload();
-                  }}>Encerrar</button>
-                </div>
-              </div>
-            </div>
-          ))}
-          {!data.turmas.length && <p className="muted">Nenhuma turma ativa.</p>}
+        <div className="card">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Turma</th>
+                  <th>Etapa</th>
+                  <th>Ano</th>
+                  <th>Alunos</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.turmas.map((t) => (
+                  <tr key={t.id}>
+                    <td><strong>{t.nome}</strong></td>
+                    <td><span className="badge badge-light">{rotuloEtapa(t.etapaEnsino)}</span></td>
+                    <td>{t.anoLetivo}</td>
+                    <td>
+                      {t.qtdAlunos}
+                      {t.capacidade ? <span className="muted"> / {t.capacidade}</span> : ""}
+                    </td>
+                    <td className="row-actions">
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.id}`)}>Abrir diário</button>
+                      <button className="btn btn-sm btn-ghost" onClick={async () => {
+                        if (!window.confirm("Encerrar ano desta turma?")) return;
+                        await request(`/api/turmas/${t.id}/encerrar`, { method: "POST" });
+                        onReload();
+                      }}>Encerrar</button>
+                      <button className="btn btn-sm btn-ghost" title="Excluir" onClick={() => excluir("turma", t.id)}>
+                        <i className="fas fa-trash-alt" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!data.turmas.length && (
+                  <tr><td colSpan="5"><div className="empty-state">Nenhuma turma ativa.</div></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {tab === "historico" && (
         <div className="card">
-          <table>
-            <thead><tr><th>Turma</th><th>Ano</th><th></th></tr></thead>
-            <tbody>
-              {data.historico.map((t) => (
-                <tr key={t.id}><td>{t.nome}</td><td>{t.anoLetivo}</td><td><button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.id}`)}>Ver</button></td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Turma</th><th>Ano</th><th></th></tr></thead>
+              <tbody>
+                {data.historico.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.nome}</td>
+                    <td>{t.anoLetivo}</td>
+                    <td className="row-actions">
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.id}`)}>Ver</button>
+                    </td>
+                  </tr>
+                ))}
+                {!data.historico.length && (
+                  <tr><td colSpan="3"><div className="empty-state">Nenhuma turma encerrada.</div></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -247,6 +364,7 @@ export default function DashboardEscola({ data, onReload }) {
           {!!aguardando.length && (
             <div className="card mb">
               <div className="card-header">Aguardando enturmação</div>
+              <div className="table-wrap">
               <table>
                 <thead><tr><th>Nome</th><th>CPF</th><th></th></tr></thead>
                 <tbody>
@@ -261,9 +379,11 @@ export default function DashboardEscola({ data, onReload }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
           <div className="card">
+            <div className="card-header">Alunos</div>
             <div className="card-body">
               <div className="toolbar mb">
                 <input className="input" placeholder="Buscar por nome ou CPF" value={filtroTexto} onChange={(e) => setFiltroTexto(e.target.value)} style={{ maxWidth: 280 }} />
@@ -273,31 +393,37 @@ export default function DashboardEscola({ data, onReload }) {
                   ))}
                 </div>
               </div>
-              <table>
+              <div className="table-wrap">
+                <table>
                 <thead><tr><th>Nome</th><th>CPF</th><th>Turma</th><th>Situação</th><th></th></tr></thead>
                 <tbody>
                   {listaAlunos.map((a) => (
                     <tr key={a.id}>
                       <td>{a.nome}</td>
                       <td>{a.cpf}</td>
-                      <td>{a.turmaNome || "Sem turma"}</td>
-                      <td>{rotuloSituacaoAluno(a.situacao)}</td>
+                      <td>{a.turmaNome || <span className="muted">Sem turma</span>}</td>
+                      <td>
+                        <span className={`badge ${alunoAtivo(a) ? "badge-ok" : a.situacao === "inativo" ? "badge-light" : "badge-warn"}`}>
+                          {rotuloSituacaoAluno(a.situacao)}
+                        </span>
+                      </td>
                       <td className="row-actions">
-                        {a.turmaId && <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>}
-                        {a.turmaId && <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>}
+                        {a.turmaId && <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>}
+                        {a.turmaId && <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>}
                         <button className="btn btn-sm btn-outline" onClick={() => { setErro(""); setForm(fichaDe(a)); setModal("editar"); }}>Editar</button>
                         {alunoAtivo(a) && !a.turmaId && (
                           <button className="btn btn-sm btn-primary" onClick={() => { setErro(""); setForm({ id: a.id, nome: a.nome, turma_id: data.turmas[0]?.id }); setModal("enturmar"); }}>Enturmar</button>
                         )}
                         {a.situacao !== "inativo" && (
-                          <button className="btn btn-sm btn-outline-danger" onClick={() => inativar(a.id)}>Inativar</button>
+                          <button className="btn btn-sm btn-ghost" onClick={() => inativar(a.id)}>Inativar</button>
                         )}
                       </td>
                     </tr>
                   ))}
-                  {!listaAlunos.length && <tr><td colSpan="5" className="muted" style={{ textAlign: "center" }}>Nenhum aluno neste filtro.</td></tr>}
+                  {!listaAlunos.length && <tr><td colSpan="5"><div className="empty-state">Nenhum aluno neste filtro.</div></td></tr>}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         </>
@@ -307,16 +433,29 @@ export default function DashboardEscola({ data, onReload }) {
         <div className="card">
           <div className="card-header toolbar">
             <span>Professores</span>
-            <button className="btn btn-sm btn-success" onClick={() => { setForm({}); setModal("alocar"); }}>Vincular</button>
+            <button className="btn btn-sm btn-outline" onClick={() => { setForm({}); setModal("alocar"); }}>Vincular</button>
           </div>
-          <table>
-            <thead><tr><th>Nome</th><th>CPF</th><th></th></tr></thead>
-            <tbody>
-              {data.professores.map((p) => (
-                <tr key={p.id}><td>{p.nome}</td><td>{p.cpf}</td><td><button className="btn btn-sm btn-danger" onClick={() => excluir("professor", p.id)}><i className="fas fa-trash" /></button></td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Nome</th><th>CPF</th><th></th></tr></thead>
+              <tbody>
+                {data.professores.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.nome}</td>
+                    <td>{p.cpf}</td>
+                    <td className="row-actions">
+                      <button className="btn btn-sm btn-ghost" title="Excluir" onClick={() => excluir("professor", p.id)}>
+                        <i className="fas fa-trash" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!data.professores.length && (
+                  <tr><td colSpan="3"><div className="empty-state">Nenhum professor cadastrado.</div></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -324,22 +463,35 @@ export default function DashboardEscola({ data, onReload }) {
         <div className="card">
           <div className="card-header toolbar">
             <span>Disciplinas</span>
-            <button className="btn btn-sm btn-primary" onClick={() => { setForm({}); setModal("disc"); }}>Nova</button>
+            <button className="btn btn-sm btn-outline" onClick={() => { setForm({}); setModal("disc"); }}>Nova</button>
           </div>
-          <table>
-            <tbody>
-              {data.disciplinas.map((d) => (
-                <tr key={d.id}><td>{d.nome}</td><td><button className="btn btn-sm btn-danger" onClick={() => excluir("disciplina", d.id)}><i className="fas fa-trash" /></button></td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Disciplina</th><th></th></tr></thead>
+              <tbody>
+                {data.disciplinas.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.nome}</td>
+                    <td className="row-actions">
+                      <button className="btn btn-sm btn-ghost" title="Excluir" onClick={() => excluir("disciplina", d.id)}>
+                        <i className="fas fa-trash" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!data.disciplinas.length && (
+                  <tr><td colSpan="2"><div className="empty-state">Nenhuma disciplina cadastrada.</div></td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {tab === "docs" && (
         <div className="card">
           <div className="card-body">
-            <h4 style={{ marginTop: 0 }}>Relatório de turma por disciplina</h4>
+            <h3 className="section-title" style={{ marginTop: 0 }}>Relatório de turma por disciplina</h3>
             <div className="grid grid-3 mb">
               <div>
                 <label className="label">Turma</label>
@@ -395,14 +547,14 @@ export default function DashboardEscola({ data, onReload }) {
 
       {modal === "matricula" && (
         <Modal title="Ficha de Matrícula" color="var(--primary-orange)" large onClose={() => setModal(null)}
-          footer={<button className="btn btn-primary" onClick={matricular}>Salvar matrícula</button>}>
+          footer={
+            <>
+              <button type="button" className="btn btn-outline" onClick={() => setModal(null)}>Cancelar</button>
+              <button className="btn btn-primary" onClick={matricular}>Salvar matrícula</button>
+            </>
+          }>
           {erro && <div className="alert alert-danger">{erro}</div>}
-          <CamposFicha form={form} setForm={setForm} />
-          <label className="label">Turma (opcional — pode enturmar depois)</label>
-          <select className="input field" value={form.turma_id || ""} onChange={(e) => setForm({ ...form, turma_id: e.target.value })}>
-            <option value="">Aguardando enturmação</option>
-            {data.turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-          </select>
+          <CamposFicha form={form} setForm={setForm} turmas={data.turmas} />
         </Modal>
       )}
 

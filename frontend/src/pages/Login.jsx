@@ -27,8 +27,10 @@ export default function Login({ onLogin }) {
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <img src="/static/img/logo.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
-        <h1>Educa+ Palmeira</h1>
+        <span className="brand-mark login-mark">
+          <img src="/static/img/logo2.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
+        </span>
+        <h1>Educa+ <span>Palmeira</span></h1>
         <p className="sub">Secretaria Municipal de Educação<br />Palmeira do Piauí</p>
         {erro && <div className="alert alert-danger"><i className="fas fa-exclamation-circle" /> {erro}</div>}
         <form onSubmit={submit}>
