@@ -3,12 +3,20 @@
 NÃO é executado na inicialização do sistema.
 NÃO altera o banco padrão (instance/educamais.db) sem flags explícitas.
 
-Uso:
+Procedimento (na raiz do projeto):
+
   python scripts/gerar_dados_demo.py --destino instance/educamais_demo.db --confirmar
 
-Para apresentar com essa base (PowerShell):
-  $env:EDUCAMAIS_DATABASE_URI = "sqlite:///" + ((Resolve-Path .).Path + "\\instance\\educamais_demo.db").Replace("\\", "/")
-  python app.py
+  PowerShell:
+    $env:EDUCAMAIS_DATABASE_URI = "sqlite:///instance/educamais_demo.db"
+    python app.py
+
+  CMD:
+    set EDUCAMAIS_DATABASE_URI=sqlite:///instance/educamais_demo.db
+    python app.py
+
+Se o arquivo de destino já existir, acrescente --substituir.
+Nunca use o banco padrão sem --permitir-banco-padrao.
 """
 from __future__ import annotations
 
@@ -17,6 +25,10 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+
+_RAIZ = Path(__file__).resolve().parent.parent
+if str(_RAIZ) not in sys.path:
+    sys.path.insert(0, str(_RAIZ))
 
 SENHA_DEMO = "demo1234"
 INEP_SOL = "88000001"

@@ -55,7 +55,6 @@ def create_app():
                 if not models.Disciplina.query.filter_by(nome=d).first():
                     db.session.add(models.Disciplina(nome=d))
             db.session.commit()
-            print("--- DEMO: usuario admin de desenvolvimento criado (hash Bcrypt). ---")
         from src.passwords import completar_senhas_iniciais_ausentes
         from src.notas import garantir_configuracao_padrao
         completar_senhas_iniciais_ausentes()

@@ -26,6 +26,34 @@ class ValidacaoScriptDemoTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(os.path.exists(path))
 
+    def test_cli_como_arquivo_encontra_pacote_src(self):
+        """python scripts/gerar_dados_demo.py precisa resolver src/ a partir da raiz."""
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parent.parent
+        r = subprocess.run(
+            [
+                sys.executable,
+                str(root / "scripts" / "gerar_dados_demo.py"),
+                "--destino",
+                str(root / "instance" / "educamais.db"),
+                "--confirmar",
+            ],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 2, r.stderr or r.stdout)
+        self.assertIn("padrão", (r.stderr or "").lower())
+
+    def test_uri_relativa_da_demo_fica_na_raiz_do_projeto(self):
+        from src.config import Config, resolver_sqlite_uri
+        uri = resolver_sqlite_uri("sqlite:///instance/educamais_demo.db", Config.ROOT_DIR)
+        normalizado = uri.replace("\\", "/")
+        self.assertTrue(normalizado.endswith("/instance/educamais_demo.db"), uri)
+        self.assertTrue(normalizado.startswith("sqlite:///"), uri)
+        self.assertIn("EDUCA_MAIS_PALMEIRA", normalizado.upper())
+
 
 class DadosDemoPopuladoTest(unittest.TestCase):
     @classmethod
