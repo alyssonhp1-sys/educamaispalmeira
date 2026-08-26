@@ -4,6 +4,7 @@ import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
 import { GraficoCarga, TabelaAcompanhamento } from "../components/DiarioAula.jsx";
+import { rotuloEtapa, rotuloSituacaoAluno } from "../ui.js";
 
 function alunoAtivo(a) {
   return a.situacao === "ativo" || a.situacao === "cursando";

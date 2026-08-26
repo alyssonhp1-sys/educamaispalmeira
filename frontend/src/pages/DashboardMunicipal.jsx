@@ -4,6 +4,7 @@ import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
 import { GraficoCarga } from "../components/DiarioAula.jsx";
+import { MEDIA_MINIMA_PADRAO } from "../notas.js";
 
 export default function DashboardMunicipal({ data, onReload }) {
   const nav = useNavigate();
