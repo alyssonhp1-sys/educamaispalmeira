@@ -54,7 +54,7 @@ class Erros500Test(unittest.TestCase):
             "oferta_fundamental": True,
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
-        self._login(inep, "")
+        self._login(inep, "123456")
         self.client.post("/api/auth/definir-senha", json={"senha": "123456", "confirmar": "123456"})
         self._login(inep, "123456")
         self.client.post("/api/turmas", json={"nome": "3º Ano", "ano_letivo": 2026, "etapa": "fundamental"})

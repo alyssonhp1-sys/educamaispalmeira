@@ -45,6 +45,7 @@ def create_app():
         db.create_all()
         models.ensure_schema()
         if not models.Usuario.query.filter_by(login="admin").first():
+            # Credencial de DEMONSTRAÇÃO/desenvolvimento. Não duplica nem redefine senha existente.
             s = bcrypt.generate_password_hash("admin123").decode("utf-8")
             db.session.add(models.Usuario(
                 login="admin", senha_hash=s, papel="dirigente",
@@ -54,7 +55,9 @@ def create_app():
                 if not models.Disciplina.query.filter_by(nome=d).first():
                     db.session.add(models.Disciplina(nome=d))
             db.session.commit()
-            print("--- SISTEMA INICIALIZADO (API + REACT) ---")
+            print("--- DEMO: usuario admin de desenvolvimento criado (hash Bcrypt). ---")
+        from src.passwords import completar_senhas_iniciais_ausentes
+        completar_senhas_iniciais_ausentes()
 
     dist = os.path.join(Config.ROOT_DIR, "frontend", "dist")
 

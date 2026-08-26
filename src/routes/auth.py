@@ -1,11 +1,40 @@
 from flask import Blueprint, request
 from flask_login import login_user, logout_user, login_required, current_user
-from src import db, bcrypt
+from src import db
 from src.models import Usuario
 from src.http import ok, err
 from src.routes.spa import user_payload
+from src.passwords import (
+    hash_senha,
+    senha_atende_minimo,
+    verificar_senha,
+    login_bloqueado,
+    registrar_falha_login,
+    limpar_falhas_login,
+)
 
 auth_bp = Blueprint("auth", __name__)
+
+_ROTAS_PRIMEIRO_ACESSO = {
+    "/api/me",
+    "/api/dashboard",
+    "/api/auth/definir-senha",
+    "/api/auth/logout",
+}
+
+
+@auth_bp.before_app_request
+def exigir_definir_senha():
+    if not getattr(current_user, "is_authenticated", False):
+        return None
+    if not getattr(current_user, "primeiro_acesso", False):
+        return None
+    path = request.path or ""
+    if path in _ROTAS_PRIMEIRO_ACESSO:
+        return None
+    if path.startswith("/api/") or path.startswith("/documentos/") or path.startswith("/relatorio/"):
+        return err("Defina sua senha para continuar.", 403)
+    return None
 
 
 @auth_bp.route("/api/auth/login", methods=["POST"])
@@ -13,6 +42,10 @@ def login():
     d = request.get_json(silent=True) or {}
     login_input = (d.get("login") or "").strip()
     senha = d.get("senha")
+    if senha is None:
+        senha = ""
+    senha = str(senha)
+
     if not login_input:
         return err("Informe o usuário.")
 
@@ -20,16 +53,19 @@ def login():
     if not usuario:
         return err("Usuário não encontrado.")
 
-    senha_correta = False
-    if usuario.primeiro_acesso:
-        if not senha or str(senha).strip() == "":
-            senha_correta = True
-    elif usuario.senha_hash and bcrypt.check_password_hash(usuario.senha_hash, senha):
-        senha_correta = True
+    if login_bloqueado(login_input):
+        return err("Conta temporariamente bloqueada após várias tentativas. Tente novamente em alguns minutos.", 403)
 
-    if not senha_correta:
+    if not senha.strip():
+        return err("Informe a senha.")
+
+    if not verificar_senha(usuario.senha_hash, senha):
+        bloquear = registrar_falha_login(login_input)
+        if bloquear:
+            return err("Conta temporariamente bloqueada após várias tentativas. Tente novamente em alguns minutos.", 403)
         return err("Senha incorreta.")
 
+    limpar_falhas_login(login_input)
     login_user(usuario)
     return ok(user_payload(usuario))
 
@@ -49,11 +85,11 @@ def definir_senha():
     d = request.get_json(silent=True) or {}
     s1 = d.get("senha")
     s2 = d.get("confirmar")
-    if not s1 or len(s1) < 6:
+    if not senha_atende_minimo(s1):
         return err("A senha deve ter no mínimo 6 caracteres.")
     if s1 != s2:
         return err("As senhas não conferem.")
-    current_user.senha_hash = bcrypt.generate_password_hash(s1).decode("utf-8")
+    current_user.senha_hash = hash_senha(s1)
     current_user.primeiro_acesso = False
     db.session.commit()
     return ok(user_payload(current_user))
@@ -67,13 +103,13 @@ def alterar_senha():
     nova_senha = d.get("novaSenha")
     confirmar_senha = d.get("confirmarSenha")
 
-    if not current_user.senha_hash or not bcrypt.check_password_hash(current_user.senha_hash, senha_atual):
+    if not verificar_senha(current_user.senha_hash, senha_atual):
         return err("Senha atual incorreta.")
     if nova_senha != confirmar_senha:
         return err("Novas senhas não conferem.")
-    if not nova_senha or len(nova_senha) < 6:
+    if not senha_atende_minimo(nova_senha):
         return err("A senha deve ter no mínimo 6 caracteres.")
 
-    current_user.senha_hash = bcrypt.generate_password_hash(nova_senha).decode("utf-8")
+    current_user.senha_hash = hash_senha(nova_senha)
     db.session.commit()
     return ok({"mensagem": "Senha alterada com sucesso!"})

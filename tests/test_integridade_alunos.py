@@ -48,7 +48,7 @@ class IntegridadeAlunosTest(unittest.TestCase):
             "oferta_fundamental": True,
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
-        self._login(inep, "")
+        self._login(inep, "123456")
         self.client.post("/api/auth/definir-senha", json={"senha": "123456", "confirmar": "123456"})
         self._login(inep, "123456")
 
@@ -130,7 +130,9 @@ class IntegridadeAlunosTest(unittest.TestCase):
             "disciplina_id": disc_id,
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
-        self._login("55500011122", "")
+        self._login("55500011122", "123456")
+        self.client.post("/api/auth/definir-senha", json={"senha": "123456", "confirmar": "123456"})
+        self._login("55500011122", "123456")
         resp = self.client.post(
             f"/api/turmas/{turma_id}/disciplinas/{disc_id}/notas",
             json=[{"aluno_id": aluno_id, "valor": "7.5", "tipo": "nota", "bimestre": 11}],

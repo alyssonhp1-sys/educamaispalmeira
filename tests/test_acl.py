@@ -69,7 +69,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         cls.escola_b = next(e["id"] for e in dash["escolas"] if e["inep"] == cls.inep_b)
 
         for inep in (cls.inep_a, cls.inep_b):
-            cls._login_client(client, inep, "")
+            cls._login_client(client, inep, "123456")
             client.post("/api/auth/definir-senha", json={"senha": "123456", "confirmar": "123456"})
 
         cls._login_client(client, "admin", "admin123")
@@ -88,6 +88,10 @@ class AutorizacaoAclTest(unittest.TestCase):
             resp = client.post("/api/professores", json={"nome": nome, "cpf": cpf, "escola_id": escola_id})
             if resp.status_code != 200:
                 raise RuntimeError(_json(resp)[1])
+
+        for login in (cls.login_coord_a, cls.login_coord_b, cls.cpf_prof_a, cls.cpf_prof_b):
+            cls._login_client(client, login, "123456")
+            client.post("/api/auth/definir-senha", json={"senha": "123456", "confirmar": "123456"})
 
         cls._login_client(client, cls.inep_a, "123456")
         client.post("/api/turmas", json={"nome": "5º Ano Norte", "ano_letivo": 2026, "etapa": "fundamental"})
@@ -127,7 +131,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         if resp.status_code != 200:
             raise RuntimeError(_json(resp)[1])
 
-        cls._login_client(client, cls.cpf_prof_a, "")
+        cls._login_client(client, cls.cpf_prof_a, "123456")
         resp = client.post("/api/planejamento/enviar", data={
             "turma_id": str(cls.turma_a),
             "conteudo": "Plano da Escola Norte",
@@ -135,7 +139,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         if resp.status_code != 200:
             raise RuntimeError(_json(resp)[1])
 
-        cls._login_client(client, cls.cpf_prof_b, "")
+        cls._login_client(client, cls.cpf_prof_b, "123456")
         resp = client.post("/api/planejamento/enviar", data={
             "turma_id": str(cls.turma_b),
             "conteudo": "Plano da Escola Sul",
@@ -167,7 +171,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self._login("admin", "admin123")
 
     def test_01_professor_acessa_propria_turma(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         resp = self.client.get(f"/api/turmas/{self.turma_a}/painel")
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
         data, _ = _json(resp)
@@ -177,12 +181,12 @@ class AutorizacaoAclTest(unittest.TestCase):
         self.assertTrue(data["podeEditar"])
 
     def test_02_professor_nao_acessa_turma_alheia(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         resp = self.client.get(f"/api/turmas/{self.turma_b}/painel")
         self._assert_403(resp)
 
     def test_03_professor_nao_lanca_sem_alocacao(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         payload = [{"aluno_id": self.aluno_a, "valor": "8", "tipo": "nota", "bimestre": 11}]
         resp = self.client.post(
             f"/api/turmas/{self.turma_a}/disciplinas/{self.disc_outra}/notas",
@@ -196,7 +200,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self._assert_403(resp, "turma sem alocação")
 
     def test_04_coordenador_nao_lanca_notas(self):
-        self._login(self.login_coord_a, "")
+        self._login(self.login_coord_a, "123456")
         resp = self.client.post(
             f"/api/turmas/{self.turma_a}/disciplinas/{self.disc_id}/notas",
             json=[{"aluno_id": self.aluno_a, "valor": "9", "tipo": "nota", "bimestre": 11}],
@@ -238,7 +242,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self._assert_403(resp)
 
     def test_09_coordenador_nao_avalia_plano_de_outra_escola(self):
-        self._login(self.login_coord_a, "")
+        self._login(self.login_coord_a, "123456")
         resp = self.client.post(
             f"/api/coordenacao/planejamento/{self.plan_b}",
             json={"status": "aprovado"},
@@ -246,7 +250,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self._assert_403(resp)
 
     def test_10_professor_nao_acessa_documento_de_outra_turma(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         resp = self.client.get(f"/documentos/boletim/{self.aluno_b}")
         self._assert_403(resp)
         resp = self.client.get(f"/documentos/declaracao/cursando/{self.aluno_b}")
@@ -271,7 +275,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         resp_b = self.client.get(f"/api/escolas/{self.escola_b}/painel")
         self.assertEqual(resp_a.status_code, 200, _json(resp_a)[1])
         self.assertEqual(resp_b.status_code, 200, _json(resp_b)[1])
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         resp = self.client.get(f"/api/escolas/{self.escola_a}/painel")
         self._assert_403(resp)
         self._login(self.inep_a, "123456")
@@ -279,7 +283,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self._assert_403(resp)
 
     def test_13_professor_busca_nao_retorna_outra_turma(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         busca = _json(self.client.get("/api/alunos/busca?q=Beta"))[0]
         self.assertFalse(any(a["id"] == self.aluno_b for a in busca))
         busca = _json(self.client.get("/api/alunos/busca?q=Alpha"))[0]
@@ -294,7 +298,7 @@ class AutorizacaoAclTest(unittest.TestCase):
         self.assertTrue(any(a["id"] == self.aluno_b for a in busca))
 
     def test_professor_nao_edita_outro_professor(self):
-        self._login(self.cpf_prof_a, "")
+        self._login(self.cpf_prof_a, "123456")
         resp = self.client.put(
             f"/api/editar/professor/{self.prof_b_id}",
             json={"nome": "Hack", "cpf": self.cpf_prof_b},

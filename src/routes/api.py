@@ -4,6 +4,7 @@ from werkzeug.utils import secure_filename
 from src import db
 from src.http import ok, err, read_json_dict
 from src import authz
+from src.passwords import hash_senha_inicial
 from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.utils import allowed_file
 import os, json
@@ -59,7 +60,10 @@ def api_criar_escola():
     n = Escola(nome=d['nome'], inep=d['inep'], oferta_infantil=inf, oferta_fundamental=fund)
     db.session.add(n)
     db.session.flush()
-    db.session.add(Usuario(login=d['inep'], nome='Diretor(a)', papel='gestor_escolar', escola_id=n.id, primeiro_acesso=True))
+    db.session.add(Usuario(
+        login=d['inep'], nome='Diretor(a)', papel='gestor_escolar', escola_id=n.id,
+        primeiro_acesso=True, senha_hash=hash_senha_inicial(),
+    ))
     db.session.commit()
     return ok({'mensagem': 'Escola criada!'})
 
@@ -265,7 +269,10 @@ def api_criar_professor():
         return authz.recusa()
     if Usuario.query.filter_by(login=d['cpf']).first():
         return err('CPF existe')
-    u = Usuario(login=d['cpf'], nome=d['nome'], papel='professor', escola_id=eid, primeiro_acesso=True)
+    u = Usuario(
+        login=d['cpf'], nome=d['nome'], papel='professor', escola_id=eid,
+        primeiro_acesso=True, senha_hash=hash_senha_inicial(),
+    )
     db.session.add(u)
     db.session.flush()
     db.session.add(Professor(nome=d['nome'], cpf=d['cpf'], escola_id=eid, usuario_id=u.id))
@@ -288,7 +295,10 @@ def adicionar_coordenador(escola_id):
         return err('Login existe')
     if Usuario.query.filter_by(escola_id=escola_id, papel='coordenador_pedagogico').count() >= 2:
         return err('Limite de 2 atingido')
-    db.session.add(Usuario(login=d['login'], nome=d['nome'], papel='coordenador_pedagogico', escola_id=escola_id, primeiro_acesso=True))
+    db.session.add(Usuario(
+        login=d['login'], nome=d['nome'], papel='coordenador_pedagogico', escola_id=escola_id,
+        primeiro_acesso=True, senha_hash=hash_senha_inicial(),
+    ))
     db.session.commit()
     return ok({'mensagem': 'Criado!'})
 
@@ -302,7 +312,10 @@ def api_criar_diretor(escola_id):
         return authz.recusa()
     if Usuario.query.filter_by(login=e.inep).first():
         return err('Diretor existe')
-    db.session.add(Usuario(login=e.inep, nome='Diretor(a)', papel='gestor_escolar', escola_id=e.id))
+    db.session.add(Usuario(
+        login=e.inep, nome='Diretor(a)', papel='gestor_escolar', escola_id=e.id,
+        primeiro_acesso=True, senha_hash=hash_senha_inicial(),
+    ))
     db.session.commit()
     return ok({'mensagem': 'Criado!'})
 
