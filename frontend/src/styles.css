@@ -654,6 +654,33 @@ textarea, textarea.input { min-height: 84px; padding: 0.6rem 0.75rem; height: au
 .input-faltas { max-width: 88px; text-align: center; height: 36px; }
 .chamada-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .sit-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
+.pf-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 1.05rem;
+  border: 2px solid;
+  cursor: pointer;
+  background: #fff;
+}
+.pf-btn.p { background: #d1fae5; color: #065f46; border-color: #059669; }
+.pf-btn.f { background: #fee2e2; color: #991b1b; border-color: #dc2626; }
+.pf-btn:disabled { opacity: 0.55; cursor: default; }
+.click-row { cursor: pointer; }
+.click-row:hover { background: #F8FAFC; }
+.aula-detalhe { padding: 0.6rem 0; }
+.aula-detalhe p { margin: 0.3rem 0; }
+.carga-chart { display: flex; flex-direction: column; gap: 10px; }
+.carga-chart-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.4fr) 3fr auto;
+  gap: 10px;
+  align-items: center;
+}
+.carga-chart-label { font-size: 0.85rem; color: var(--text-dark); }
+.carga-bar { height: 12px; background: #e8eef3; border-radius: 99px; overflow: hidden; }
+.carga-bar-fill { height: 100%; background: var(--primary-orange); border-radius: 99px; }
 .docs-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sep { border: 0; border-top: 1px solid var(--line); margin: 1.1rem 0; }
 .diario-toolbar { background: #F8FAFC; flex-wrap: wrap; }

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
-import { rotuloEtapa, rotuloSituacaoAluno } from "../ui.js";
+import { GraficoCarga, TabelaAcompanhamento } from "../components/DiarioAula.jsx";
 
 function alunoAtivo(a) {
   return a.situacao === "ativo" || a.situacao === "cursando";
@@ -285,7 +285,7 @@ export default function DashboardEscola({ data, onReload }) {
       {erro && !modal && <div className="alert alert-danger">{erro}</div>}
 
       <div className="tabs">
-        {[["turmas", "Em curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["docs", "Documentos"]].map(([k, l]) => (
+        {[["turmas", "Em curso"], ["historico", "Histórico"], ["alunos", "Alunos"], ["professores", "Professores"], ["disciplinas", "Disciplinas"], ["acompanhamento", "Acompanhamento"], ["docs", "Documentos"]].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -488,6 +488,40 @@ export default function DashboardEscola({ data, onReload }) {
         </div>
       )}
 
+      {tab === "acompanhamento" && (
+        <section className="section">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Acompanhamento pedagógico</h2>
+              <p className="section-sub">Carga prevista, aulas lançadas e validadas por professor e disciplina desta escola.</p>
+            </div>
+          </div>
+          {(data.acompanhamentoPedagogico?.limitacaoCalendario) && (
+            <div className="alert alert-info mb">
+              {data.acompanhamentoPedagogico.observacaoCalendario || "Sem calendário semanal: o percentual usa aulas validadas sobre a carga total prevista."}
+            </div>
+          )}
+          <div className="grid-stats mb">
+            <Kpi icon="fa-clock" value={data.acompanhamentoPedagogico?.cargaPrevista ?? "—"} label="Carga prevista" />
+            <Kpi icon="fa-pen" value={data.acompanhamentoPedagogico?.aulasLancadas ?? 0} label="Aulas lançadas" />
+            <Kpi icon="fa-check" value={data.acompanhamentoPedagogico?.aulasValidadas ?? 0} label="Aulas validadas" />
+            <Kpi icon="fa-percent" value={data.acompanhamentoPedagogico?.percentualCumprido == null ? "—" : `${data.acompanhamentoPedagogico.percentualCumprido}%`} label="% cumprido" />
+          </div>
+          <div className="card mb">
+            <div className="card-header">Cumprimento por disciplina</div>
+            <div className="card-body">
+              <GraficoCarga
+                itens={data.acompanhamentoPedagogico?.itens}
+                rotulo={(i) => `${i.disciplinaNome} · ${i.professorNome}`}
+              />
+            </div>
+          </div>
+          <div className="card">
+            <TabelaAcompanhamento itens={data.acompanhamentoPedagogico?.itens} />
+          </div>
+        </section>
+      )}
+
       {tab === "docs" && (
         <div className="card">
           <div className="card-body">
@@ -622,6 +656,8 @@ export default function DashboardEscola({ data, onReload }) {
             <option value="">Selecione</option>
             {data.turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
           </select>
+          <label className="label">Carga horária prevista (aulas no ano)</label>
+          <input className="input field" type="number" min="1" placeholder="Opcional" value={form.carga_horaria_prevista || ""} onChange={(e) => setForm({ ...form, carga_horaria_prevista: e.target.value })} />
         </Modal>
       )}
     </>

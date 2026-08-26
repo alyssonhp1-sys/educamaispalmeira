@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
 import { request, jsonBody } from "../api.js";
-import { MEDIA_MINIMA_PADRAO } from "../notas.js";
+import { GraficoCarga } from "../components/DiarioAula.jsx";
 
 export default function DashboardMunicipal({ data, onReload }) {
   const nav = useNavigate();
@@ -134,6 +134,59 @@ export default function DashboardMunicipal({ data, onReload }) {
                   </tr>
                 ))}
                 {!data.escolas.length && <tr><td colSpan="3"><div className="empty-state">Nenhuma escola cadastrada na rede.</div></td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Acompanhamento pedagógico da rede</h2>
+            <p className="section-sub">Percentual de aulas validadas sobre a carga prevista, por escola</p>
+          </div>
+        </div>
+        {(data.acompanhamentoPedagogico?.limitacaoCalendario) && (
+          <div className="alert alert-info mb">
+            {data.acompanhamentoPedagogico.observacaoCalendario}
+          </div>
+        )}
+        <div className="card mb">
+          <div className="card-body">
+            <GraficoCarga
+              itens={data.acompanhamentoPedagogico?.escolas}
+              rotulo={(i) => i.escolaNome}
+            />
+          </div>
+        </div>
+        <div className="card">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Escola</th>
+                  <th>Carga prevista</th>
+                  <th>Validadas</th>
+                  <th>% cumprido</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data.acompanhamentoPedagogico?.escolas || []).map((e) => (
+                  <tr key={e.escolaId}>
+                    <td><strong>{e.escolaNome}</strong></td>
+                    <td>{e.cargaPrevista ?? "—"}</td>
+                    <td>{e.aulasValidadas}</td>
+                    <td>{e.percentualCumprido == null ? "—" : `${e.percentualCumprido}%`}</td>
+                    <td className="row-actions">
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/monitorar/${e.escolaId}`)}>Ver escola</button>
+                    </td>
+                  </tr>
+                ))}
+                {!(data.acompanhamentoPedagogico?.escolas || []).length && (
+                  <tr><td colSpan="5"><div className="empty-state">Nenhuma escola na rede.</div></td></tr>
+                )}
               </tbody>
             </table>
           </div>

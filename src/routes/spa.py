@@ -11,7 +11,9 @@ from src.models import (
 )
 from src.indicadores import (
     listar_alunos_em_risco, listar_diarios_pendentes, resumo_escola, resumo_rede,
+    acompanhamento_escola, acompanhamento_rede,
 )
+from src.diario import payload_registro, query_registros_escola, query_registros_professor
 
 spa_bp = Blueprint("spa", __name__)
 
@@ -47,6 +49,7 @@ def turma_payload(turma, incluir_alunos=False):
                 "professorNome": a.professor.nome if a.professor else None,
                 "disciplinaId": a.disciplina_id,
                 "disciplinaNome": a.disciplina.nome if a.disciplina else None,
+                "cargaHorariaPrevista": a.carga_horaria_prevista,
             }
             for a in turma.alocacoes
         ],
@@ -171,6 +174,7 @@ def api_dashboard():
             ],
             "totalAlunos": Aluno.query.count(),
             "indicadores": resumo_rede(),
+            "acompanhamentoPedagogico": acompanhamento_rede(),
             "configuracaoAcademica": {
                 "mediaMinima": media_minima_vigente(),
             },
@@ -207,6 +211,7 @@ def api_dashboard():
             "alunos": [aluno_payload(a) for a in alunos],
             "avisos": [aviso_payload(a) for a in avisos],
             "indicadores": resumo_escola(escola.id),
+            "acompanhamentoPedagogico": acompanhamento_escola(escola.id),
         })
 
     if papel == "coordenador_pedagogico":
@@ -218,6 +223,7 @@ def api_dashboard():
         ativ = base.filter(Planejamento.arquivado == False).order_by(Planejamento.data_envio.desc()).all()
         arq = base.filter(Planejamento.arquivado == True).order_by(Planejamento.data_envio.desc()).all()
         turmas = Turma.query.filter_by(escola_id=current_user.escola_id, status="ativa").all()
+        registros = query_registros_escola(current_user.escola_id).all()
         return ok({
             "precisaDefinirSenha": False,
             "usuario": user_payload(current_user),
@@ -225,6 +231,7 @@ def api_dashboard():
             "escola": {"id": current_user.escola.id, "nome": current_user.escola.nome},
             "planejamentos": [plan_payload(p) for p in ativ],
             "arquivados": [plan_payload(p) for p in arq],
+            "registrosAula": [payload_registro(a) for a in registros],
             "turmas": [turma_payload(t) for t in turmas],
             "indicadores": resumo_escola(current_user.escola_id),
             "alunosEmRisco": listar_alunos_em_risco(escola_id=current_user.escola_id),
@@ -255,11 +262,13 @@ def api_dashboard():
                     "disciplinaId": a.disciplina_id,
                     "disciplinaNome": a.disciplina.nome if a.disciplina else "Educação Infantil",
                     "etapaEnsino": a.turma.etapa_ensino if a.turma else None,
+                    "cargaHorariaPrevista": a.carga_horaria_prevista,
                 }
                 for a in aloc
             ],
             "planejamentos": [plan_payload(p) for p in ativ],
             "arquivados": [plan_payload(p) for p in arq],
+            "registrosAula": [payload_registro(r) for r in query_registros_professor(current_user.professor.id).all()],
             "avisos": [aviso_payload(a) for a in avisos],
         })
 
@@ -283,6 +292,7 @@ def api_monitorar(escola_id):
         "professores": [{"id": p.id, "nome": p.nome, "cpf": p.cpf} for p in professores],
         "disciplinas": [{"id": d.id, "nome": d.nome} for d in disciplinas],
         "totalAlunos": len(alunos_da_escola(escola.id)),
+        "acompanhamentoPedagogico": acompanhamento_escola(escola.id),
     })
 
 
@@ -330,6 +340,8 @@ def api_turma_painel(turma_id):
         "isCoord": is_coord,
         "papel": current_user.papel,
         "podeChamada": bool(alocado_turma and turma.status != "concluida"),
+        "podeRegistrarAula": bool(alocado_turma and turma.status != "concluida"),
+        "podeHistoricoAulas": True,
         "docsAdministrativos": bool(docs_admin),
         "docsParecer": bool(docs_parecer),
         "docsRendimento": turma.etapa_ensino != "infantil",

@@ -59,6 +59,8 @@ class Alocacao(db.Model):
     professor_id = db.Column(db.Integer, db.ForeignKey('professor.id'), nullable=False)
     turma_id = db.Column(db.Integer, db.ForeignKey('turma.id'), nullable=False)
     disciplina_id = db.Column(db.Integer, db.ForeignKey('disciplina.id'), nullable=True) # Pode ser null na infantil
+    # Aulas previstas no ano para esta alocação. Null = ainda não informada (não inventar calendário).
+    carga_horaria_prevista = db.Column(db.Integer, nullable=True)
     professor = db.relationship('Professor', backref=db.backref('alocacoes', cascade="all, delete-orphan"))
     turma = db.relationship('Turma', backref=db.backref('alocacoes', cascade="all, delete-orphan"))
     disciplina = db.relationship('Disciplina')
@@ -124,6 +126,38 @@ class RegistroFalta(db.Model):
     aluno = db.relationship('Aluno', backref=db.backref('faltas', cascade="all, delete-orphan"))
 
 
+class RegistroAula(db.Model):
+    """Registro de aula do diário de classe. Tabela nova; não altera Planejamento."""
+    __tablename__ = "registro_aula"
+    id = db.Column(db.Integer, primary_key=True)
+    professor_id = db.Column(db.Integer, db.ForeignKey("professor.id"), nullable=False)
+    turma_id = db.Column(db.Integer, db.ForeignKey("turma.id"), nullable=False)
+    disciplina_id = db.Column(db.Integer, db.ForeignKey("disciplina.id"), nullable=True)
+    alocacao_id = db.Column(db.Integer, db.ForeignKey("alocacao.id"), nullable=True)
+    data = db.Column(db.Date, nullable=False)
+    bimestre = db.Column(db.Integer, nullable=False)
+    quantidade_aulas = db.Column(db.Integer, nullable=False)
+    conteudo = db.Column(db.Text, nullable=False)
+    metodologia = db.Column(db.Text, nullable=False)
+    observacao = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="pendente")
+    coordenador_id = db.Column(db.Integer, db.ForeignKey("usuario.id"), nullable=True)
+    data_validacao = db.Column(db.DateTime, nullable=True)
+    motivo_invalidacao = db.Column(db.Text, nullable=True)
+    criado_em = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    atualizado_em = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    professor = db.relationship("Professor")
+    turma = db.relationship("Turma")
+    disciplina = db.relationship("Disciplina")
+    alocacao = db.relationship("Alocacao")
+    coordenador = db.relationship("Usuario", foreign_keys=[coordenador_id])
+    __table_args__ = (
+        db.Index("ix_aula_turma_disc_data", "turma_id", "disciplina_id", "data"),
+        db.Index("ix_aula_professor", "professor_id"),
+        db.Index("ix_aula_status", "status"),
+    )
+
+
 class RegistroFrequencia(db.Model):
     """Chamada diária (PRESENTE/FALTA). Tabela nova; create_all não altera tabelas existentes."""
     __tablename__ = "registro_frequencia"
@@ -133,6 +167,7 @@ class RegistroFrequencia(db.Model):
     disciplina_id = db.Column(db.Integer, db.ForeignKey("disciplina.id"), nullable=True)
     professor_id = db.Column(db.Integer, db.ForeignKey("professor.id"), nullable=True)
     alocacao_id = db.Column(db.Integer, db.ForeignKey("alocacao.id"), nullable=True)
+    registro_aula_id = db.Column(db.Integer, db.ForeignKey("registro_aula.id"), nullable=True)
     data = db.Column(db.Date, nullable=False)
     bimestre = db.Column(db.Integer, nullable=False)
     situacao = db.Column(db.String(20), nullable=False)
@@ -141,6 +176,7 @@ class RegistroFrequencia(db.Model):
     disciplina = db.relationship("Disciplina")
     professor = db.relationship("Professor")
     alocacao = db.relationship("Alocacao")
+    registro_aula = db.relationship("RegistroAula", backref=db.backref("frequencias", cascade="all, delete-orphan"))
     __table_args__ = (
         db.Index("ix_freq_turma_disc_data", "turma_id", "disciplina_id", "data"),
         db.Index("ix_freq_aluno_data", "aluno_id", "disciplina_id", "data"),
@@ -225,6 +261,18 @@ def ensure_schema():
         colunas_turma = {c['name'] for c in insp.get_columns('turma')}
         if 'capacidade' not in colunas_turma:
             db.session.execute(text('ALTER TABLE turma ADD COLUMN capacidade INTEGER'))
+            db.session.commit()
+
+    if 'alocacao' in tabelas:
+        colunas_aloc = {c['name'] for c in insp.get_columns('alocacao')}
+        if 'carga_horaria_prevista' not in colunas_aloc:
+            db.session.execute(text('ALTER TABLE alocacao ADD COLUMN carga_horaria_prevista INTEGER'))
+            db.session.commit()
+
+    if 'registro_frequencia' in tabelas:
+        colunas_freq = {c['name'] for c in insp.get_columns('registro_frequencia')}
+        if 'registro_aula_id' not in colunas_freq:
+            db.session.execute(text('ALTER TABLE registro_frequencia ADD COLUMN registro_aula_id INTEGER'))
             db.session.commit()
 
     Aluno.query.filter(Aluno.situacao == 'cursando').update(

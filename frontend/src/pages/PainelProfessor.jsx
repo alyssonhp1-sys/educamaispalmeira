@@ -6,14 +6,8 @@ import { classeStatusPlano, rotuloStatusPlano } from "../ui.js";
 
 export default function PainelProfessor({ data, onReload }) {
   const nav = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const secao = params.get("secao") || "diarios";
-  function setSecao(k) {
-    const next = new URLSearchParams(params);
-    if (!k || k === "diarios") next.delete("secao");
-    else next.set("secao", k);
-    setParams(next, { replace: true });
-  }
   const [tab, setTab] = useState("ativos");
   const [form, setForm] = useState({
     turma_id: data.alocacoes[0]?.turmaId || "",
@@ -78,7 +72,7 @@ export default function PainelProfessor({ data, onReload }) {
   }
 
   const lista = tab === "ativos" ? data.planejamentos : data.arquivados;
-  const devolvidos = (data.planejamentos || []).filter((p) => p.status === "revisar");
+  const aulasPendentes = (data.registrosAula || []).filter((r) => r.status === "pendente").length;
 
   return (
     <>
@@ -93,24 +87,19 @@ export default function PainelProfessor({ data, onReload }) {
       <div className="grid-stats mb">
         <Kpi icon="fa-chalkboard" value={turmasUnicas.length} label="Minhas turmas" />
         <Kpi icon="fa-book" value={data.alocacoes.length} label="Disciplinas" />
-        <Kpi icon="fa-clipboard-list" value={(data.planejamentos || []).length} label="Planos ativos" />
-        <Kpi icon="fa-comment-dots" value={devolvidos.length} label="Com feedback" tone={devolvidos.length ? "accent" : undefined} />
+        <Kpi icon="fa-book-open" value={aulasPendentes} label="Aulas pendentes" tone={aulasPendentes ? "accent" : undefined} />
+        <Kpi icon="fa-clipboard-list" value={(data.registrosAula || []).length} label="Aulas registradas" />
       </div>
 
       {msg && <div className="alert alert-success">{msg}</div>}
       {erro && <div className="alert alert-danger">{erro}</div>}
 
-      <div className="tabs">
-        <button className={`tab ${secao === "diarios" ? "active" : ""}`} onClick={() => setSecao("diarios")}>Minhas turmas</button>
-        <button className={`tab ${secao === "planos" ? "active" : ""}`} onClick={() => setSecao("planos")}>Planejamento</button>
-      </div>
-
       {secao === "diarios" && (
         <section className="section">
           <div className="section-head">
             <div>
-              <h2 className="section-title">Qual turma acessar?</h2>
-              <p className="section-sub">Notas, chamada e ficha de rendimento por disciplina</p>
+              <h2 className="section-title">Diário</h2>
+              <p className="section-sub">Notas, registro de aula/chamada e histórico</p>
             </div>
           </div>
           {!porTurma.length && <div className="empty-state">Nenhuma turma vinculada a este professor.</div>}
@@ -129,13 +118,17 @@ export default function PainelProfessor({ data, onReload }) {
                     </div>
                     <div className="row-actions">
                       {a.etapaEnsino === "infantil" ? (
-                        <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=pareceres`)}>Parecer</button>
+                        <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=pareceres`)}>Notas</button>
                       ) : (
                         <button className="btn btn-sm btn-primary" onClick={() => nav(`/turma/${a.turmaId}?aba=notas&disc=${a.disciplinaId || ""}`)}>Notas</button>
                       )}
-                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=chamada&disc=${a.disciplinaId || ""}`)}>Chamada</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${a.turmaId}?aba=aula&disc=${a.disciplinaId || ""}`)}>Registrar aula</button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => nav(`/turma/${a.turmaId}?aba=historico&disc=${a.disciplinaId || ""}`)}>Histórico de aulas</button>
                       {a.etapaEnsino !== "infantil" && a.disciplinaId && (
                         <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/relatorio/turma/${a.turmaId}/disciplina/${a.disciplinaId}`, "_blank")}>Ficha de rendimento</button>
+                      )}
+                      {a.etapaEnsino === "infantil" && (
+                        <button className="btn btn-sm btn-ghost" onClick={() => nav(`/turma/${a.turmaId}?aba=pareceres`)}>Parecer</button>
                       )}
                     </div>
                   </div>

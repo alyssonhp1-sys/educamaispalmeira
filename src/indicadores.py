@@ -2,6 +2,7 @@
 
 Não há algoritmo sofisticado: risco = situação já calculada pelo motor de notas;
 pendência de diário = alocação ativa sem nenhum lançamento.
+Carga horária: aulas validadas / carga prevista (sem calendário semanal).
 """
 from src.alunos import SITUACOES_ATIVAS
 from src.models import (
@@ -11,6 +12,7 @@ from src.models import (
     Escola,
     Planejamento,
     Professor,
+    RegistroAula,
     RegistroNota,
     RelatorioDescritivo,
     Turma,
@@ -18,6 +20,10 @@ from src.models import (
 from src.notas import calcular_notas_aluno, media_minima_vigente
 
 SITUACOES_RISCO = frozenset({"EM RECUPERAÇÃO", "REPROVADO"})
+LIMITACAO_CALENDARIO = (
+    "Não há calendário semanal no sistema. O percentual de cumprimento usa aulas "
+    "validadas sobre a carga horária total prevista, sem estimar aulas previstas até a data."
+)
 
 
 def _cadastral_acompanhavel(aluno):
@@ -114,6 +120,7 @@ def resumo_rede():
         "totalProfessores": Professor.query.count(),
         "turmasAtivas": Turma.query.filter_by(status="ativa").count(),
         "planejamentosPendentes": Planejamento.query.filter_by(status="pendente", arquivado=False).count(),
+        "registrosAulaPendentes": RegistroAula.query.filter_by(status="pendente").count(),
         "alunosEmRisco": len(risco),
         "mediaMinima": media_minima_vigente(),
     }
@@ -139,4 +146,97 @@ def resumo_escola(escola_id):
         "alunosEmRisco": len(listar_alunos_em_risco(escola_id=escola_id, limite=500)),
         "diariosPendentes": len(listar_diarios_pendentes(escola_id=escola_id, limite=500)),
         "mediaMinima": media_minima_vigente(),
+        "registrosAulaPendentes": (
+            RegistroAula.query.join(Turma)
+            .filter(Turma.escola_id == escola_id, RegistroAula.status == "pendente")
+            .count()
+        ),
+    }
+
+
+def _filtro_disciplina(q, model, disciplina_id):
+    if disciplina_id in (None, 0):
+        return q.filter(model.disciplina_id.is_(None))
+    return q.filter(model.disciplina_id == disciplina_id)
+
+
+def resumo_carga_alocacao(aloc):
+    turma = aloc.turma
+    q = RegistroAula.query.filter_by(alocacao_id=aloc.id)
+    if not aloc.id:
+        q = RegistroAula.query.filter_by(professor_id=aloc.professor_id, turma_id=aloc.turma_id)
+        q = _filtro_disciplina(q, RegistroAula, aloc.disciplina_id)
+    aulas = q.all()
+    lancadas = sum(a.quantidade_aulas or 0 for a in aulas)
+    validadas = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "validada")
+    invalidadas = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "invalidada")
+    pendentes = sum(a.quantidade_aulas or 0 for a in aulas if (a.status or "") == "pendente")
+    previstas = aloc.carga_horaria_prevista
+    percentual = None
+    if previstas and previstas > 0:
+        percentual = round(100.0 * validadas / previstas, 1)
+    return {
+        "alocacaoId": aloc.id,
+        "professorId": aloc.professor_id,
+        "professorNome": aloc.professor.nome if aloc.professor else None,
+        "turmaId": aloc.turma_id,
+        "turmaNome": turma.nome if turma else None,
+        "disciplinaId": aloc.disciplina_id,
+        "disciplinaNome": (
+            aloc.disciplina.nome if aloc.disciplina
+            else ("Educação Infantil" if turma and turma.etapa_ensino == "infantil" else None)
+        ),
+        "cargaPrevista": previstas,
+        "aulasLancadas": lancadas,
+        "aulasValidadas": validadas,
+        "aulasInvalidadas": invalidadas,
+        "aulasPendentes": pendentes,
+        "percentualCumprido": percentual,
+        "aulasPrevistasAteHoje": None,
+    }
+
+
+def acompanhamento_escola(escola_id):
+    alocs = (
+        Alocacao.query.join(Turma)
+        .filter(Turma.escola_id == escola_id, Turma.status == "ativa")
+        .all()
+    )
+    itens = [resumo_carga_alocacao(a) for a in alocs]
+    carga_total = sum(i["cargaPrevista"] or 0 for i in itens)
+    validadas = sum(i["aulasValidadas"] for i in itens)
+    lancadas = sum(i["aulasLancadas"] for i in itens)
+    invalidadas = sum(i["aulasInvalidadas"] for i in itens)
+    percentual = round(100.0 * validadas / carga_total, 1) if carga_total else None
+    return {
+        "escolaId": escola_id,
+        "itens": itens,
+        "cargaPrevista": carga_total or None,
+        "aulasLancadas": lancadas,
+        "aulasValidadas": validadas,
+        "aulasInvalidadas": invalidadas,
+        "percentualCumprido": percentual,
+        "limitacaoCalendario": True,
+        "observacaoCalendario": LIMITACAO_CALENDARIO,
+    }
+
+
+def acompanhamento_rede():
+    escolas = Escola.query.order_by(Escola.nome).all()
+    lista = []
+    for e in escolas:
+        r = acompanhamento_escola(e.id)
+        lista.append({
+            "escolaId": e.id,
+            "escolaNome": e.nome,
+            "cargaPrevista": r["cargaPrevista"],
+            "aulasLancadas": r["aulasLancadas"],
+            "aulasValidadas": r["aulasValidadas"],
+            "aulasInvalidadas": r["aulasInvalidadas"],
+            "percentualCumprido": r["percentualCumprido"],
+        })
+    return {
+        "escolas": lista,
+        "limitacaoCalendario": True,
+        "observacaoCalendario": LIMITACAO_CALENDARIO,
     }

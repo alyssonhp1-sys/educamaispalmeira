@@ -138,6 +138,15 @@ class Erros500Test(unittest.TestCase):
         self.assertNotEqual(resp.status_code, 500)
         self.assertEqual(resp.status_code, 404)
 
+    def test_registro_aula_inexistente_nao_gera_500(self):
+        self._login_admin()
+        resp = self.client.get("/api/registros-aula/99999")
+        self.assertNotEqual(resp.status_code, 500)
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.post("/api/coordenacao/registros-aula/99999", json={"status": "validada"})
+        self.assertNotEqual(resp.status_code, 500)
+        self.assertEqual(resp.status_code, 404)
+
     def test_criar_diretor_escola_inexistente_nao_gera_500(self):
         self._login_admin()
         resp = self.client.post("/api/escolas/99999/diretor")

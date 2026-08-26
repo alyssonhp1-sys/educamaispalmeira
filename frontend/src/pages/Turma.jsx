@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { request, jsonBody } from "../api.js";
 import { calcAnual, calcBimestre, calcSemestre, MEDIA_MINIMA_PADRAO, parseNota } from "../notas.js";
 import { rotuloEtapa } from "../ui.js";
+import { HistoricoAulasPanel, RegistrarAulaPanel } from "../components/DiarioAula.jsx";
 
 const EIXOS = [
   "Eu, o outro e o nós",
@@ -14,176 +15,6 @@ const EIXOS = [
 
 function emptyRow() {
   return { notas: {}, faltas: {}, transferido: false };
-}
-
-function hojeISO() {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function ChamadaPanel({ painel, discId }) {
-  const { turma, podeChamada } = painel;
-  const infantil = turma.etapaEnsino === "infantil";
-  const discOk = infantil || !!discId;
-  const discPath = infantil ? 0 : discId;
-  const [data, setData] = useState(hojeISO);
-  const [bimestre, setBimestre] = useState("1");
-  const [alunos, setAlunos] = useState([]);
-  const [salva, setSalva] = useState(false);
-  const [presentes, setPresentes] = useState(0);
-  const [faltosos, setFaltosos] = useState(0);
-  const [discNome, setDiscNome] = useState("");
-  const [msg, setMsg] = useState("");
-  const [erro, setErro] = useState("");
-
-  function aplicar(payload) {
-    const lista = payload.alunos || [];
-    setAlunos(lista);
-    setSalva(!!payload.salva);
-    setPresentes(payload.presentes ?? lista.filter((a) => a.situacao !== "FALTA").length);
-    setFaltosos(payload.faltosos ?? lista.filter((a) => a.situacao === "FALTA").length);
-    setDiscNome(payload.disciplinaNome || "");
-  }
-
-  async function carregar(dataAula, bim) {
-    if (!discOk) return;
-    setMsg("");
-    setErro("");
-    try {
-      const payload = await request(`/api/turmas/${turma.id}/disciplinas/${discPath}/chamada?data=${dataAula}&bimestre=${bim}`);
-      aplicar(payload);
-    } catch (e) {
-      setErro(e.message || "Não foi possível abrir a chamada.");
-      setAlunos([]);
-      setSalva(false);
-    }
-  }
-
-  useEffect(() => {
-    if (discOk) carregar(data, bimestre);
-    else {
-      setAlunos([]);
-      setSalva(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [discPath, data, bimestre, turma.id]);
-
-  function setSit(id, situacao) {
-    const next = alunos.map((a) => (a.id === id ? { ...a, situacao } : a));
-    setAlunos(next);
-    setPresentes(next.filter((a) => a.situacao === "PRESENTE").length);
-    setFaltosos(next.filter((a) => a.situacao === "FALTA").length);
-  }
-
-  function marcarTodosPresentes() {
-    const next = alunos.map((a) => ({ ...a, situacao: "PRESENTE" }));
-    setAlunos(next);
-    setPresentes(next.length);
-    setFaltosos(0);
-  }
-
-  async function salvar() {
-    if (!podeChamada) return setErro("Somente o professor alocado registra a chamada.");
-    setErro("");
-    try {
-      const payload = await request(`/api/turmas/${turma.id}/disciplinas/${discPath}/chamada`, {
-        method: "POST",
-        body: jsonBody({
-          data,
-          bimestre: Number(bimestre),
-          lancamentos: alunos.map((a) => ({ aluno_id: a.id, situacao: a.situacao })),
-        }),
-      });
-      aplicar(payload);
-      setMsg("Chamada salva. Você pode reabrir esta data e corrigir.");
-    } catch (e) {
-      setErro(e.message || "Não foi possível salvar a chamada.");
-    }
-  }
-
-  return (
-    <div className="card-body">
-      {msg && <div className="alert alert-success">{msg}</div>}
-      {erro && <div className="alert alert-danger">{erro}</div>}
-      {!discOk && <p className="muted">Selecione a disciplina para fazer a chamada.</p>}
-      {discOk && (
-        <>
-          <div className="grid grid-3 mb">
-            <div>
-              <label className="label">Data da aula</label>
-              <input className="input" type="date" value={data} onChange={(e) => setData(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Bimestre</label>
-              <select className="input" value={bimestre} onChange={(e) => setBimestre(e.target.value)}>
-                <option value="1">1º bimestre</option>
-                <option value="2">2º bimestre</option>
-                <option value="3">3º bimestre</option>
-                <option value="4">4º bimestre</option>
-              </select>
-            </div>
-            {podeChamada && (
-              <div style={{ display: "flex", alignItems: "end", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-outline" onClick={marcarTodosPresentes}>Marcar todos presentes</button>
-                <button type="button" className="btn btn-success" onClick={salvar} disabled={!alunos.length}><i className="fas fa-save" /> Salvar chamada</button>
-              </div>
-            )}
-          </div>
-          <div className="chamada-meta mb">
-            <span><strong>Data:</strong> {data}</span>
-            <span><strong>Turma:</strong> {turma.nome}</span>
-            <span><strong>Disciplina:</strong> {discNome || (infantil ? "Educação Infantil" : "—")}</span>
-            <span><strong>Presentes:</strong> {presentes}</span>
-            <span><strong>Faltosos:</strong> {faltosos}</span>
-            <span className={`badge ${salva ? "badge-ok" : "badge-warn"}`}>{salva ? "Chamada salva" : "Chamada não salva"}</span>
-          </div>
-          <p className="muted">Todos começam como presente. Marque apenas as faltas, ou use o botão acima.</p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Aluno</th>
-                  <th>Situação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {alunos.map((a) => (
-                  <tr key={a.id}>
-                    <td><strong>{a.nome}</strong></td>
-                    <td>
-                      <div className="sit-toggle">
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${a.situacao === "PRESENTE" ? "btn-success" : "btn-outline"}`}
-                          disabled={!podeChamada}
-                          onClick={() => setSit(a.id, "PRESENTE")}
-                        >
-                          Presente
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${a.situacao === "FALTA" ? "btn-danger" : "btn-outline"}`}
-                          disabled={!podeChamada}
-                          onClick={() => setSit(a.id, "FALTA")}
-                        >
-                          Falta
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {!alunos.length && (
-                  <tr><td colSpan="2"><div className="empty-state">Nenhum aluno ativo nesta turma.</div></td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 function DocumentosTurma({ painel, discId }) {
@@ -355,9 +186,12 @@ function DiarioFundamental({ painel, aba, setAba, discInicial }) {
   }
 
   const discNome = disciplinas.find((d) => String(d.id) === String(discId))?.nome;
-  const tabs = podeChamada
-    ? [["notas", "Notas"], ["chamada", "Chamada"], ["documentos", "Documentos"]]
-    : [["notas", "Notas"], ["frequencia", "Frequência"], ["documentos", "Documentos"]];
+  const tabs = [];
+  tabs.push(["notas", "Notas"]);
+  if (podeChamada) tabs.push(["aula", "Registrar aula"]);
+  tabs.push(["historico", "Histórico de aulas"]);
+  if (!podeChamada) tabs.push(["frequencia", "Frequência"]);
+  tabs.push(["documentos", "Documentos"]);
 
   return (
     <>
@@ -378,7 +212,7 @@ function DiarioFundamental({ painel, aba, setAba, discInicial }) {
       {aba === "frequencia" && (
         <div className="card-body">
           <div className="alert alert-info">
-            Totais de faltas bimestrais legados. Quando houver chamada diária no bimestre, o total oficial do boletim usa a soma das faltas da chamada, sem apagar estes registros.
+            Totais de faltas bimestrais legados. Quando houver chamada diária ou registro de aula validado no bimestre, o total oficial do boletim usa a frequência, sem apagar estes registros.
           </div>
           {!discId && <p className="muted">Selecione a disciplina para lançar ou consultar as faltas. Somente o professor alocado pode alterar.</p>}
           {!!discId && (
@@ -435,7 +269,8 @@ function DiarioFundamental({ painel, aba, setAba, discInicial }) {
         </div>
       )}
 
-      {aba === "chamada" && <ChamadaPanel painel={painel} discId={discId} />}
+      {aba === "aula" && <RegistrarAulaPanel painel={painel} discId={discId} />}
+      {aba === "historico" && <HistoricoAulasPanel painel={painel} discId={discId} />}
 
       {aba === "documentos" && (
         <DocumentosTurma painel={painel} discId={discId} />
@@ -566,8 +401,9 @@ function DiarioInfantil({ painel, aba, setAba }) {
 
   const tabs = [];
   tabs.push(["pareceres", "Pareceres"]);
-  if (podeChamada) tabs.push(["chamada", "Chamada"]);
-  if (painel.docsAdministrativos) tabs.push(["documentos", "Documentos"]);
+  if (podeChamada) tabs.push(["aula", "Registrar aula"]);
+  tabs.push(["historico", "Histórico de aulas"]);
+  if (painel.docsAdministrativos || painel.docsParecer) tabs.push(["documentos", "Documentos"]);
   const abaAtual = aba === "notas" ? "pareceres" : aba;
 
   return (
@@ -579,14 +415,15 @@ function DiarioInfantil({ painel, aba, setAba }) {
           ))}
         </div>
       </div>
-      {abaAtual === "chamada" && <ChamadaPanel painel={painel} discId="" />}
+      {abaAtual === "aula" && <RegistrarAulaPanel painel={painel} discId="" />}
+      {abaAtual === "historico" && <HistoricoAulasPanel painel={painel} discId="" />}
       {abaAtual === "documentos" && <DocumentosTurma painel={painel} discId="" />}
       {abaAtual === "pareceres" && (
     <div className="card-body">
       {msg && <div className="alert alert-success">{msg}</div>}
       {erro && <div className="alert alert-danger">{erro}</div>}
       <div className="alert alert-info">
-        Educação Infantil: registro por eixos (parecer descritivo). A chamada diária está na aba Chamada.
+        Educação Infantil: registro por eixos (parecer descritivo). A frequência diária está em Registrar aula.
       </div>
       <div className="grid grid-3 mb">
         <div>
@@ -669,8 +506,9 @@ export default function Turma() {
 
   const infantil = painel.turma.etapaEnsino === "infantil";
   let aba = params.get("aba") || (infantil ? "pareceres" : "notas");
-  if (painel.podeChamada && aba === "frequencia") aba = "chamada";
-  if (!painel.podeChamada && aba === "chamada") aba = infantil ? "pareceres" : "notas";
+  if (aba === "chamada") aba = "aula";
+  if (painel.podeChamada && aba === "frequencia") aba = "aula";
+  if (!painel.podeChamada && aba === "aula") aba = "historico";
   const discInicial = params.get("disc") || "";
 
   return (

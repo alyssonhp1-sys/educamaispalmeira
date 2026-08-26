@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Kpi from "../components/Kpi.jsx";
+import { GraficoCarga, TabelaAcompanhamento } from "../components/DiarioAula.jsx";
 import { request } from "../api.js";
 
 export default function Monitoramento() {
@@ -16,6 +17,17 @@ export default function Monitoramento() {
   if (erro) return <div className="alert alert-danger">{erro}</div>;
   if (!data) return <p className="boot">Carregando...</p>;
 
+  const acomp = data.acompanhamentoPedagogico || {};
+  const porTurma = [];
+  (acomp.itens || []).forEach((i) => {
+    let g = porTurma.find((x) => x.turmaId === i.turmaId);
+    if (!g) {
+      g = { turmaId: i.turmaId, turmaNome: i.turmaNome, itens: [] };
+      porTurma.push(g);
+    }
+    g.itens.push(i);
+  });
+
   return (
     <>
       <div className="page-head">
@@ -30,12 +42,39 @@ export default function Monitoramento() {
         <Kpi icon="fa-chalkboard" value={data.turmas.length} label="Turmas" />
         <Kpi icon="fa-chalkboard-teacher" value={data.professores.length} label="Professores" />
         <Kpi icon="fa-users" value={data.totalAlunos} label="Alunos" />
+        <Kpi icon="fa-percent" value={acomp.percentualCumprido == null ? "—" : `${acomp.percentualCumprido}%`} label="% aulas validadas" />
+      </div>
+      {acomp.limitacaoCalendario && (
+        <div className="alert alert-info mb">{acomp.observacaoCalendario}</div>
+      )}
+      <div className="card mb">
+        <div className="card-header">Cumprimento por disciplina</div>
+        <div className="card-body">
+          <GraficoCarga itens={acomp.itens} rotulo={(i) => `${i.turmaNome} · ${i.disciplinaNome}`} />
+        </div>
+      </div>
+      <div className="card mb">
+        <TabelaAcompanhamento itens={acomp.itens} />
       </div>
       <div className="grid grid-2">
         <div className="card">
-          <div className="card-header">Turmas e diários</div>
+          <div className="card-header">Turmas, disciplinas e professores</div>
           <div className="card-body">
-            {data.turmas.map((t) => (
+            {porTurma.map((t) => (
+              <div className="class-item" key={t.turmaId} style={{ alignItems: "flex-start" }}>
+                <div style={{ flex: 1 }}>
+                  <strong>{t.turmaNome}</strong>
+                  {t.itens.map((a) => (
+                    <div className="muted" key={a.alocacaoId}>
+                      {a.disciplinaNome} · {a.professorNome} · validadas {a.aulasValidadas}/{a.cargaPrevista ?? "—"}
+                      {a.percentualCumprido != null ? ` (${a.percentualCumprido}%)` : ""}
+                    </div>
+                  ))}
+                </div>
+                <button className="btn btn-sm btn-outline" onClick={() => nav(`/turma/${t.turmaId}`)}>Abrir</button>
+              </div>
+            ))}
+            {!porTurma.length && data.turmas.map((t) => (
               <div className="class-item" key={t.id}>
                 <div>
                   <strong>{t.nome}</strong> <span className="badge badge-light">{t.etapaEnsino}</span>

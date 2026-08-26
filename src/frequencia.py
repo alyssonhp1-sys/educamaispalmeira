@@ -3,12 +3,15 @@
 Compatibilidade com RegistroFalta (não destrutiva):
 - RegistroFrequencia é a fonte detalhada (um lançamento por aluno/turma/disciplina/data).
 - RegistroFalta permanece intacto: a chamada NUNCA apaga nem reescreve faltas bimestrais.
-- Para cada bimestre, se existir ao menos uma chamada daquele par aluno+disciplina,
-  o total do bimestre é a contagem de situacao=FALTA nessas chamadas.
-- Se não houver chamada naquele bimestre, usa-se RegistroFalta.quantidade (legado).
+- Novos lançamentos via RegistroAula: só a frequência de aulas VALIDADAS entra no total.
+- Chamada legada (sem registro_aula_id) continua contando como antes.
+- Se houver fonte diária no bimestre, não se mistura com RegistroFalta.
+- Se não houver chamada/aula naquele bimestre, usa-se RegistroFalta.quantidade (legado).
 - O total anual do boletim/relatório é a soma desses totais bimestrais.
 - O cálculo de médias/notas em src.notas permanece inalterado.
 """
+from sqlalchemy.orm import joinedload
+
 from src.alunos import aluno_esta_ativo, parse_data
 from src.models import Alocacao, RegistroFalta, RegistroFrequencia
 
@@ -71,7 +74,7 @@ def alocacao_do_professor(professor_id, turma, disciplina_id):
 
 
 def faltas_por_bimestre(aluno_id, disciplina_id):
-    """Totais oficiais por bimestre: chamada quando houver, senão RegistroFalta."""
+    """Totais oficiais por bimestre: chamada/aula quando houver, senão RegistroFalta."""
     q_dia = RegistroFrequencia.query.filter_by(aluno_id=aluno_id)
     if disciplina_id in (None, 0):
         q_dia = q_dia.filter(RegistroFrequencia.disciplina_id.is_(None))
@@ -79,8 +82,21 @@ def faltas_por_bimestre(aluno_id, disciplina_id):
         q_dia = q_dia.filter_by(disciplina_id=disciplina_id)
 
     por_chamada = {}
-    for reg in q_dia.all():
+    fonte_diaria = set()
+    for reg in q_dia.options(joinedload(RegistroFrequencia.registro_aula)).all():
         bim = reg.bimestre
+        if reg.registro_aula_id:
+            aula = reg.registro_aula
+            if aula is None:
+                continue
+            fonte_diaria.add(bim)
+            por_chamada.setdefault(bim, 0)
+            if (aula.status or "").lower() != "validada":
+                continue
+            if (reg.situacao or "").upper() == FALTA:
+                por_chamada[bim] += 1
+            continue
+        fonte_diaria.add(bim)
         por_chamada.setdefault(bim, 0)
         if (reg.situacao or "").upper() == FALTA:
             por_chamada[bim] += 1
@@ -93,9 +109,9 @@ def faltas_por_bimestre(aluno_id, disciplina_id):
     por_legado = {f.bimestre: (f.quantidade or 0) for f in q_leg.all()}
 
     resultado = {}
-    for bim in set(por_chamada) | set(por_legado):
-        if bim in por_chamada:
-            resultado[bim] = por_chamada[bim]
+    for bim in set(fonte_diaria) | set(por_legado):
+        if bim in fonte_diaria:
+            resultado[bim] = por_chamada.get(bim, 0)
         else:
             resultado[bim] = por_legado.get(bim, 0)
     return resultado

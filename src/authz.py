@@ -229,6 +229,32 @@ def pode_relatorio(user, turma, disciplina_id=None):
     return pode_ver_diario(user, turma, disciplina_id)
 
 
+def pode_registrar_aula(user, turma, disciplina_id=None):
+    return pode_lancar_chamada(user, turma, disciplina_id)
+
+
+def pode_ver_registro_aula(user, aula):
+    if not aula or not aula.turma:
+        return False
+    return pode_ver_diario(user, aula.turma, aula.disciplina_id)
+
+
+def pode_avaliar_registro_aula(user, aula):
+    if not coordenador(user) or not aula or not aula.turma:
+        return False
+    return user.escola_id == aula.turma.escola_id
+
+
+def pode_ver_acompanhamento(user, escola_id=None):
+    if municipal(user):
+        return True
+    if gestor(user) and user.escola_id:
+        if escola_id is None:
+            return True
+        return user.escola_id == escola_id
+    return False
+
+
 def pode_criar_coordenador(user, escola_id):
     if municipal(user):
         return True

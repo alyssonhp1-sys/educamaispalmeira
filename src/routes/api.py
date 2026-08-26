@@ -5,7 +5,7 @@ from src import db
 from src.http import ok, err, read_json_dict
 from src import authz
 from src.passwords import hash_senha_inicial, verificar_senha
-from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, RegistroFrequencia, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
+from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, RegistroFrequencia, RegistroAula, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.notas import calcular_notas_aluno, validar_nota_0_a_10, garantir_configuracao_padrao, payload_configuracao
 from src.frequencia import (
     FALTA,
@@ -19,6 +19,15 @@ from src.frequencia import (
     query_chamada,
     registro_do_dia,
 )
+from src.diario import (
+    alunos_formulario,
+    avaliar_registro_aula,
+    criar_registro_aula,
+    payload_registro,
+    query_registros,
+    query_registros_escola,
+)
+from src.indicadores import acompanhamento_escola, acompanhamento_rede
 from src.alunos import (
     SITUACAO_ATIVO, SITUACAO_INATIVO,
     aplicar_ficha, aluno_com_cpf, aluno_esta_ativo, cpf_valido, normalizar_cpf,
@@ -480,6 +489,125 @@ def api_chamada(turma_id, disciplina_id):
     payload["mensagem"] = "Chamada salva."
     return ok(payload)
 
+
+def _resolver_turma_disciplina(turma_id, disciplina_id):
+    turma = db.session.get(Turma, turma_id)
+    if not turma:
+        return None, None, err("Turma não encontrada", 404)
+    if turma.etapa_ensino != "infantil":
+        if not disciplina_id:
+            return None, None, err("Informe a disciplina")
+        disciplina = db.session.get(Disciplina, disciplina_id)
+        if not disciplina:
+            return None, None, err("Disciplina não encontrada", 404)
+    else:
+        disciplina = db.session.get(Disciplina, disciplina_id) if disciplina_id else None
+    return turma, disciplina, None
+
+
+@api_bp.route("/api/turmas/<int:turma_id>/disciplinas/<int:disciplina_id>/registros-aula", methods=["GET", "POST"])
+@login_required
+def api_registros_aula(turma_id, disciplina_id):
+    turma, disciplina, erro_res = _resolver_turma_disciplina(turma_id, disciplina_id)
+    if erro_res:
+        return erro_res
+    disc_store = disciplina_armazenada(turma, disciplina_id)
+
+    if request.method == "GET":
+        if not authz.pode_ver_diario(current_user, turma, disciplina_id or None):
+            return authz.recusa()
+        alunos, presentes, faltosos = alunos_formulario(turma)
+        registros = [payload_registro(a) for a in query_registros(turma.id, disc_store).all()]
+        return ok({
+            "turmaId": turma.id,
+            "turmaNome": turma.nome,
+            "disciplinaId": disc_store,
+            "disciplinaNome": disciplina.nome if disciplina else (
+                "Educação Infantil" if turma.etapa_ensino == "infantil" else None
+            ),
+            "podeRegistrar": authz.pode_registrar_aula(current_user, turma, disciplina_id or None),
+            "alunos": alunos,
+            "presentes": presentes,
+            "faltosos": faltosos,
+            "registros": registros,
+        })
+
+    if not authz.pode_registrar_aula(current_user, turma, disciplina_id or None):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err("JSON inválido ou ausente")
+    aula, mensagem, status = criar_registro_aula(current_user, turma, disciplina_id, d)
+    if mensagem:
+        return err(mensagem, status)
+    payload = payload_registro(aula, incluir_frequencia=True)
+    payload["mensagem"] = "Aula e frequência registradas."
+    return ok(payload)
+
+
+@api_bp.route("/api/registros-aula/<int:aula_id>", methods=["GET"])
+@login_required
+def api_registro_aula_detalhe(aula_id):
+    aula = db.session.get(RegistroAula, aula_id)
+    if not aula:
+        return err("Registro de aula não encontrado", 404)
+    if not authz.pode_ver_registro_aula(current_user, aula):
+        return authz.recusa()
+    return ok(payload_registro(aula, incluir_frequencia=True))
+
+
+@api_bp.route("/api/coordenacao/registros-aula/<int:aula_id>", methods=["POST"])
+@login_required
+def api_avaliar_registro_aula(aula_id):
+    aula = db.session.get(RegistroAula, aula_id)
+    if not aula:
+        return err("Registro de aula não encontrado", 404)
+    if not authz.pode_avaliar_registro_aula(current_user, aula):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err("JSON inválido ou ausente")
+    aula, mensagem, status = avaliar_registro_aula(aula, current_user, d)
+    if mensagem:
+        return err(mensagem, status)
+    payload = payload_registro(aula, incluir_frequencia=True)
+    payload["mensagem"] = "Registro de aula atualizado."
+    return ok(payload)
+
+
+@api_bp.route("/api/coordenacao/registros-aula", methods=["GET"])
+@login_required
+def api_listar_registros_coordenacao():
+    if not authz.coordenador(current_user) or not current_user.escola_id:
+        return authz.recusa()
+    registros = [payload_registro(a) for a in query_registros_escola(current_user.escola_id).all()]
+    return ok({"registros": registros})
+
+
+@api_bp.route("/api/acompanhamento-pedagogico", methods=["GET"])
+@login_required
+def api_acompanhamento_pedagogico():
+    escola_id = request.args.get("escola_id", type=int)
+    if not authz.pode_ver_acompanhamento(current_user, escola_id):
+        return authz.recusa()
+    if authz.municipal(current_user):
+        if escola_id:
+            escola = db.session.get(Escola, escola_id)
+            if not escola:
+                return err("Escola não encontrada", 404)
+            payload = acompanhamento_escola(escola_id)
+            payload["escolaNome"] = escola.nome
+            payload["escopo"] = "escola"
+            return ok(payload)
+        payload = acompanhamento_rede()
+        payload["escopo"] = "rede"
+        return ok(payload)
+    payload = acompanhamento_escola(current_user.escola_id)
+    payload["escolaNome"] = current_user.escola.nome if current_user.escola else None
+    payload["escopo"] = "escola"
+    return ok(payload)
+
+
 # --- CADASTROS E OPERAÇÕES GERAIS ---
 
 @api_bp.route('/api/professores', methods=['POST'])
@@ -708,11 +836,28 @@ def alocar_professor():
         return err('Disciplina não encontrada', 404)
     if not authz.pode_alocar(current_user, turma, prof):
         return authz.recusa()
+    carga_bruta = d.get('carga_horaria_prevista', d.get('cargaHorariaPrevista'))
+    carga = None
+    carga_informada = carga_bruta is not None and str(carga_bruta).strip() != ""
+    if carga_informada:
+        try:
+            carga = int(carga_bruta)
+        except (TypeError, ValueError):
+            return err('Carga horária prevista inválida')
+        if carga <= 0:
+            return err('Carga horária prevista deve ser maior que zero')
     ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=d['disciplina_id']).first()
     if ex:
         ex.professor_id = d['professor_id']
+        if carga_informada:
+            ex.carga_horaria_prevista = carga
     else:
-        db.session.add(Alocacao(professor_id=d['professor_id'], turma_id=d['turma_id'], disciplina_id=d['disciplina_id']))
+        db.session.add(Alocacao(
+            professor_id=d['professor_id'],
+            turma_id=d['turma_id'],
+            disciplina_id=d['disciplina_id'],
+            carga_horaria_prevista=carga if carga_informada else None,
+        ))
     db.session.commit()
     return ok({'mensagem': 'Alocado!'})
 

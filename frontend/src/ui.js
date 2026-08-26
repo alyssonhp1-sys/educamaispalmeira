@@ -33,6 +33,22 @@ export function rotuloSituacaoAluno(situacao) {
   }[situacao] || situacao || "";
 }
 
+export function rotuloStatusAula(status) {
+  return {
+    pendente: "Pendente",
+    validada: "Validada",
+    invalidada: "Invalidada",
+  }[status] || status || "";
+}
+
+export function classeStatusAula(status) {
+  return {
+    pendente: "badge-warn",
+    validada: "badge-ok",
+    invalidada: "badge-danger",
+  }[status] || "";
+}
+
 export function rotuloEtapa(etapa) {
   return {
     fundamental: "Ensino Fundamental",

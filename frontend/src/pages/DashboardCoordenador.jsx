@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import Kpi from "../components/Kpi.jsx";
+import { DetalheAula } from "../components/DiarioAula.jsx";
 import { request, jsonBody } from "../api.js";
-import { classeStatusPlano, rotuloStatusPlano } from "../ui.js";
+import { classeStatusAula, classeStatusPlano, rotuloStatusAula, rotuloStatusPlano } from "../ui.js";
 
 export default function DashboardCoordenador({ data, onReload }) {
   const nav = useNavigate();
@@ -14,6 +15,9 @@ export default function DashboardCoordenador({ data, onReload }) {
   const [feedback, setFeedback] = useState("");
   const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [invalidar, setInvalidar] = useState(null);
+  const [aberto, setAberto] = useState(null);
 
   async function avaliar(id, status, texto) {
     setErro("");
@@ -36,12 +40,56 @@ export default function DashboardCoordenador({ data, onReload }) {
     onReload();
   }
 
+  async function validarAula(id) {
+    setErro("");
+    try {
+      await request(`/api/coordenacao/registros-aula/${id}`, {
+        method: "POST",
+        body: jsonBody({ status: "validada" }),
+      });
+      setMsg("Aula validada.");
+      onReload();
+    } catch (e) {
+      setErro(e.message || "Não foi possível validar.");
+    }
+  }
+
+  async function invalidarAula() {
+    setErro("");
+    try {
+      await request(`/api/coordenacao/registros-aula/${invalidar.id}`, {
+        method: "POST",
+        body: jsonBody({ status: "invalidada", motivo }),
+      });
+      setInvalidar(null);
+      setMotivo("");
+      setMsg("Aula invalidada. O registro permanece no histórico e não conta na carga.");
+      onReload();
+    } catch (e) {
+      setErro(e.message || "Não foi possível invalidar.");
+    }
+  }
+
+  async function abrirAula(id) {
+    if (aberto && aberto.id === id) {
+      setAberto(null);
+      return;
+    }
+    try {
+      setAberto(await request(`/api/registros-aula/${id}`));
+    } catch (e) {
+      setErro(e.message || "Não foi possível abrir o registro.");
+    }
+  }
+
   const lista = tab === "ativos" ? data.planejamentos : data.arquivados;
-  const pendentes = (data.planejamentos || []).filter((p) => p.status === "pendente");
-  const devolvidos = (data.planejamentos || []).filter((p) => p.status === "revisar");
-  const aprovados = (data.planejamentos || []).filter((p) => p.status === "aprovado");
-  const mostrarPlanos = secao === "planos" || secao === "visao";
-  const mostrarAtencao = secao !== "planos";
+  const registros = data.registrosAula || [];
+  const pendentes = registros.filter((p) => p.status === "pendente");
+  const validadas = registros.filter((p) => p.status === "validada");
+  const invalidadas = registros.filter((p) => p.status === "invalidada");
+  const mostrarRegistros = secao === "registros" || secao === "visao";
+  const mostrarAtencao = secao !== "registros" && secao !== "planos";
+  const mostrarPlanos = secao === "planos";
 
   return (
     <>
@@ -49,26 +97,61 @@ export default function DashboardCoordenador({ data, onReload }) {
         <div>
           <p className="kicker">Coordenação pedagógica</p>
           <h1 className="page-title">{data.escola.nome}</h1>
-          <p className="page-meta">Planejamentos, diários e alunos em atenção</p>
+          <p className="page-meta">Registros de aula, diários e alunos em atenção</p>
         </div>
       </div>
 
       <div className="grid-stats mb">
-        <Kpi icon="fa-hourglass-half" value={pendentes.length} label="Pendentes" tone={pendentes.length ? "accent" : undefined} />
-        <Kpi icon="fa-undo" value={devolvidos.length} label="Devolvidos" />
-        <Kpi icon="fa-check" value={aprovados.length} label="Aprovados" />
+        <Kpi icon="fa-hourglass-half" value={pendentes.length} label="Aulas pendentes" tone={pendentes.length ? "accent" : undefined} />
+        <Kpi icon="fa-check" value={validadas.length} label="Validadas" />
+        <Kpi icon="fa-times" value={invalidadas.length} label="Invalidadas" />
         <Kpi icon="fa-exclamation-circle" value={(data.alunosEmRisco || []).length} label="Alunos em atenção" tone={(data.alunosEmRisco || []).length ? "warn" : undefined} />
       </div>
 
       {msg && <div className="alert alert-success">{msg}</div>}
-      {erro && !revisao && <div className="alert alert-danger">{erro}</div>}
+      {erro && !revisao && !invalidar && <div className="alert alert-danger">{erro}</div>}
+
+      {mostrarRegistros && (
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2 className="section-title">Registros de aula</h2>
+            <p className="section-sub">Validar ou invalidar aulas dos professores desta escola. Conteúdo e frequência não são editáveis.</p>
+          </div>
+        </div>
+          {registros.map((r) => (
+            <div className={`plan-item ${r.status}`} key={r.id}>
+              <div className="toolbar">
+                <div>
+                  <strong>{r.professorNome}</strong>
+                  <div className="muted">{r.turmaNome} · {r.disciplinaNome} · {r.data} · {r.quantidadeAulas} aula(s)</div>
+                </div>
+                {r.status === "pendente" ? (
+                  <div className="flex">
+                    <button className="btn btn-sm btn-outline" onClick={() => validarAula(r.id)}>Validar</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => { setErro(""); setMotivo(""); setInvalidar(r); }}>Invalidar</button>
+                  </div>
+                ) : (
+                  <span className={`badge ${classeStatusAula(r.status)}`}>{rotuloStatusAula(r.status)}</span>
+                )}
+              </div>
+              <p className="muted">{r.conteudo}</p>
+              <button className="btn btn-sm btn-ghost" onClick={() => abrirAula(r.id)}>
+                {aberto && aberto.id === r.id ? "Ocultar detalhes" : "Ver conteúdo, metodologia e frequência"}
+              </button>
+              {aberto && aberto.id === r.id && <DetalheAula aula={aberto} />}
+            </div>
+          ))}
+          {!registros.length && <div className="empty-state">Nenhum registro de aula.</div>}
+      </section>
+      )}
 
       {mostrarPlanos && (
       <section className="section">
         <div className="section-head">
           <div>
             <h2 className="section-title">Planejamentos</h2>
-            <p className="section-sub">Aprovar, devolver e acompanhar o que chegou da equipe</p>
+            <p className="section-sub">Fluxo legado — manter até a substituição completa</p>
           </div>
           <div className="tabs" style={{ margin: 0 }}>
             <button className={`tab ${tab === "ativos" ? "active" : ""}`} onClick={() => setTab("ativos")}>Ativos</button>
@@ -180,6 +263,17 @@ export default function DashboardCoordenador({ data, onReload }) {
           <p className="muted">{revisao.conteudo}</p>
           <label className="label">Feedback obrigatório</label>
           <textarea className="input" rows="4" value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Explique o que precisa ser ajustado." />
+        </Modal>
+      )}
+
+      {invalidar && (
+        <Modal title="Invalidar registro de aula" color="#dc3545" onClose={() => setInvalidar(null)}
+          footer={<button className="btn btn-danger" onClick={invalidarAula}>Invalidar</button>}>
+          {erro && <div className="alert alert-danger">{erro}</div>}
+          <p>Professor: <strong>{invalidar.professorNome}</strong></p>
+          <p className="muted">{invalidar.conteudo}</p>
+          <label className="label">Motivo obrigatório</label>
+          <textarea className="input" rows="4" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Informe o motivo da invalidação." />
         </Modal>
       )}
     </>
