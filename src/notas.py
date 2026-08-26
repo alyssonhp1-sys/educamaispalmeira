@@ -1,82 +1,111 @@
+"""Motor oficial de notas do Educa+ Palmeira.
+
+Média mínima 6,0 permanece fixa nesta etapa (parametrização é a Etapa 6).
+Arredondamento: 1 casa decimal, metade para cima (6,25 → 6,3).
+"""
+from decimal import Decimal, ROUND_HALF_UP
+
 from src import db
 from src.models import Aluno, RegistroNota, RegistroFalta
 
+MEDIA_MINIMA = 6.0
 
-def calcular_notas_aluno(aluno_id, disciplina_id):
-    notas = RegistroNota.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
-    faltas = RegistroFalta.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
-    nm = {n.bimestre: n.valor for n in notas}
 
-    def get_val(cod):
-        return nm.get(cod)
+def arredondar(valor):
+    if valor is None:
+        return None
+    return float(Decimal(str(valor)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
-    def round_val(v):
-        return round(v * 10) / 10 if v is not None else None
 
-    def calc_bim(n1c, n2c, rpc):
-        v1, v2, rp = get_val(n1c), get_val(n2c), get_val(rpc)
-        if v1 is None or v2 is None:
-            return None
-        media = (v1 + v2) / 2
-        if media < 6 and rp is not None and rp > min(v1, v2):
-            m = (rp + v2) / 2 if v1 < v2 else (v1 + rp) / 2
-        else:
-            m = media
-        return round_val(m)
+def validar_nota_0_a_10(valor):
+    """Retorna (float, None) se válido, ou (None, mensagem) se inválido."""
+    if valor is None or str(valor).strip() == "":
+        return None, "Nota inválida. Informe um número de 0 a 10."
+    texto = str(valor).strip().replace(",", ".")
+    try:
+        numero = float(texto)
+    except (TypeError, ValueError):
+        return None, "Nota inválida. Informe um número de 0 a 10."
+    if numero < 0 or numero > 10:
+        return None, "Nota inválida. Informe um número de 0 a 10."
+    return numero, None
 
-    mb1 = calc_bim(11, 12, 13)
-    mb2 = calc_bim(21, 22, 23)
-    mb3 = calc_bim(31, 32, 33)
-    mb4 = calc_bim(41, 42, 43)
 
-    def calc_sem(m1, m2, rsc):
-        rs = get_val(rsc)
-        if m1 is None or m2 is None:
-            return None
-        ms = (m1 + m2) / 2
-        if ms < 6 and rs is not None and rs > min(m1, m2):
-            ms = (rs + m2) / 2 if m1 < m2 else (m1 + rs) / 2
-        else:
-            ms = (m1 + m2) / 2
-        return round_val(ms)
+def _substitui_menor(a, b, recup):
+    if recup is None or recup <= min(a, b):
+        return (a + b) / 2
+    if a < b:
+        return (recup + b) / 2
+    return (a + recup) / 2
 
-    ms1 = calc_sem(mb1, mb2, 51)
-    ms2 = calc_sem(mb3, mb4, 52)
-    pf = get_val(99)
-    ma = None
-    situacao = "CURSANDO"
 
-    if ms1 is not None and ms2 is not None:
-        ma = round_val((ms1 + ms2) / 2)
-        if ma < 6:
-            if pf is not None:
-                if pf > min(ms1, ms2):
-                    ma = (pf + ms2) / 2 if ms1 < ms2 else (ms1 + pf) / 2
-                ma = round_val(ma)
-                situacao = "APROVADO" if ma >= 6 else "REPROVADO"
-            else:
-                situacao = "EM RECUPERAÇÃO"
-        else:
-            situacao = "APROVADO"
+def calc_bimestre(n1, n2, rp):
+    if n1 is None or n2 is None:
+        return {"mb": None, "precisa_rp": False}
+    media = (n1 + n2) / 2
+    precisa = media < MEDIA_MINIMA
+    mb = _substitui_menor(n1, n2, rp) if precisa else media
+    return {"mb": arredondar(mb), "precisa_rp": precisa}
 
-    aluno_obj = db.session.get(Aluno, aluno_id)
-    if aluno_obj and aluno_obj.situacao == "transferido":
-        situacao = "TRANSFERIDO"
-    total_faltas = sum(f.quantidade for f in faltas)
+
+def calc_semestre(m1, m2, rs):
+    if m1 is None or m2 is None:
+        return {"ms": None, "precisa_rs": False}
+    media = (m1 + m2) / 2
+    precisa = media < MEDIA_MINIMA
+    ms = _substitui_menor(m1, m2, rs) if precisa else media
+    return {"ms": arredondar(ms), "precisa_rs": precisa}
+
+
+def calc_anual(ms1, ms2, pf):
+    if ms1 is None or ms2 is None:
+        return {"ma": None, "situacao": "CURSANDO", "precisa_pf": False}
+    ma = arredondar((ms1 + ms2) / 2)
+    if ma < MEDIA_MINIMA:
+        if pf is not None:
+            if pf > min(ms1, ms2):
+                ma = _substitui_menor(ms1, ms2, pf)
+            ma = arredondar(ma)
+            situacao = "APROVADO" if ma >= MEDIA_MINIMA else "REPROVADO"
+            return {"ma": ma, "situacao": situacao, "precisa_pf": True}
+        return {"ma": ma, "situacao": "EM RECUPERAÇÃO", "precisa_pf": True}
+    return {"ma": ma, "situacao": "APROVADO", "precisa_pf": False}
+
+
+def calcular_de_notas(notas_por_codigo, transferido=False, total_faltas=0):
+    """Calcula o boletim a partir de um mapa {codigo_bimestre: valor}."""
+    get_val = notas_por_codigo.get
+
+    b1 = calc_bimestre(get_val(11), get_val(12), get_val(13))
+    b2 = calc_bimestre(get_val(21), get_val(22), get_val(23))
+    b3 = calc_bimestre(get_val(31), get_val(32), get_val(33))
+    b4 = calc_bimestre(get_val(41), get_val(42), get_val(43))
+    s1 = calc_semestre(b1["mb"], b2["mb"], get_val(51))
+    s2 = calc_semestre(b3["mb"], b4["mb"], get_val(52))
+    an = calc_anual(s1["ms"], s2["ms"], get_val(99))
+
+    situacao = "TRANSFERIDO" if transferido else an["situacao"]
 
     return {
-        "mb1": mb1,
-        "mb2": mb2,
+        "mb1": b1["mb"],
+        "mb2": b2["mb"],
+        "mb3": b3["mb"],
+        "mb4": b4["mb"],
         "rs1": get_val(51),
-        "ms1": ms1,
-        "mb3": mb3,
-        "mb4": mb4,
         "rs2": get_val(52),
-        "ms2": ms2,
-        "final": pf,
-        "ma": ma,
+        "ms1": s1["ms"],
+        "ms2": s2["ms"],
+        "final": get_val(99),
+        "ma": an["ma"],
         "situacao": situacao,
         "faltas": total_faltas,
+        "precisa_rp1": b1["precisa_rp"],
+        "precisa_rp2": b2["precisa_rp"],
+        "precisa_rp3": b3["precisa_rp"],
+        "precisa_rp4": b4["precisa_rp"],
+        "precisa_rs1": s1["precisa_rs"],
+        "precisa_rs2": s2["precisa_rs"],
+        "precisa_pf": an["precisa_pf"],
         "n1": get_val(11),
         "n2": get_val(12),
         "rp1": get_val(13),
@@ -90,3 +119,13 @@ def calcular_notas_aluno(aluno_id, disciplina_id):
         "n8": get_val(42),
         "rp4": get_val(43),
     }
+
+
+def calcular_notas_aluno(aluno_id, disciplina_id):
+    notas = RegistroNota.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
+    faltas = RegistroFalta.query.filter_by(aluno_id=aluno_id, disciplina_id=disciplina_id).all()
+    mapa = {n.bimestre: n.valor for n in notas}
+    aluno_obj = db.session.get(Aluno, aluno_id)
+    transferido = bool(aluno_obj and aluno_obj.situacao == "transferido")
+    total_faltas = sum(f.quantidade or 0 for f in faltas)
+    return calcular_de_notas(mapa, transferido=transferido, total_faltas=total_faltas)

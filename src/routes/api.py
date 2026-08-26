@@ -6,6 +6,7 @@ from src.http import ok, err, read_json_dict
 from src import authz
 from src.passwords import hash_senha_inicial
 from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
+from src.notas import calcular_notas_aluno, validar_nota_0_a_10
 from src.utils import allowed_file
 import os, json
 from datetime import datetime
@@ -177,6 +178,19 @@ def salvar_notas(turma_id, disciplina_id):
                 int(item['bimestre'])
             except (TypeError, ValueError):
                 return err('Bimestre inválido')
+            v_txt = str(item['valor']).strip()
+            if v_txt.upper() != 'T':
+                if item.get('tipo') == 'falta':
+                    try:
+                        qtd = int(float(str(item['valor']).replace(',', '.')))
+                    except (TypeError, ValueError):
+                        return err('Quantidade de faltas inválida')
+                    if qtd < 0:
+                        return err('Faltas não podem ser negativas')
+                else:
+                    _, erro_nota = validar_nota_0_a_10(item['valor'])
+                    if erro_nota:
+                        return err(erro_nota)
         ids = list({item['aluno_id'] for item in dados})
         if ids:
             RegistroNota.query.filter(RegistroNota.aluno_id.in_(ids), RegistroNota.disciplina_id==disciplina_id).delete(synchronize_session=False)
@@ -188,9 +202,9 @@ def salvar_notas(turma_id, disciplina_id):
                 a.situacao = 'transferido'
                 continue
             try:
-                val = float(v_str)
+                val = float(v_str.replace(',', '.'))
             except (TypeError, ValueError):
-                continue
+                return err('Nota inválida. Informe um número de 0 a 10.')
             bimestre = int(item['bimestre'])
             if item['tipo'] == 'nota':
                 db.session.add(RegistroNota(aluno_id=a.id, disciplina_id=disciplina_id, bimestre=bimestre, valor=val, tipo='bimestral'))
@@ -237,10 +251,18 @@ def api_monitoramento(turma_id, disciplina_id):
         for a in turma.alunos:
             n = RegistroNota.query.filter_by(aluno_id=a.id, disciplina_id=disciplina_id).all()
             f = RegistroFalta.query.filter_by(aluno_id=a.id, disciplina_id=disciplina_id).all()
+            resumo = calcular_notas_aluno(a.id, disciplina_id)
             res.append({
-                'id': a.id, 'situacao': a.situacao, 
-                'notas': [{'bimestre': x.bimestre, 'valor': x.valor} for x in n], 
-                'faltas': [{'bimestre': x.bimestre, 'quantidade': x.quantidade} for x in f]
+                'id': a.id, 'situacao': a.situacao,
+                'notas': [{'bimestre': x.bimestre, 'valor': x.valor} for x in n],
+                'faltas': [{'bimestre': x.bimestre, 'quantidade': x.quantidade} for x in f],
+                'resumo': {
+                    'mb1': resumo['mb1'], 'mb2': resumo['mb2'],
+                    'mb3': resumo['mb3'], 'mb4': resumo['mb4'],
+                    'ms1': resumo['ms1'], 'ms2': resumo['ms2'],
+                    'ma': resumo['ma'], 'situacao': resumo['situacao'],
+                    'faltas': resumo['faltas'],
+                },
             })
             
     return ok(res)

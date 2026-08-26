@@ -51,18 +51,18 @@
             {% for a in alunos %}
             <tr>
                 <td class="text-left">{{ a.nome }}</td>
-                <td>{{ a.mb1 if a.mb1 != None else '-' }}</td>
-                <td>{{ a.mb2 if a.mb2 != None else '-' }}</td>
-                <td>{{ a.rs1 if a.rs1 != None else '-' }}</td>
-                <td class="col-media">{{ a.ms1 if a.ms1 != None else '-' }}</td>
+                <td>{{ '%.1f'|format(a.mb1) if a.mb1 is not none else '-' }}</td>
+                <td>{{ '%.1f'|format(a.mb2) if a.mb2 is not none else '-' }}</td>
+                <td>{{ '%.1f'|format(a.rs1) if a.rs1 is not none else '-' }}</td>
+                <td class="col-media">{{ '%.1f'|format(a.ms1) if a.ms1 is not none else '-' }}</td>
                 
-                <td>{{ a.mb3 if a.mb3 != None else '-' }}</td>
-                <td>{{ a.mb4 if a.mb4 != None else '-' }}</td>
-                <td>{{ a.rs2 if a.rs2 != None else '-' }}</td>
-                <td class="col-media">{{ a.ms2 if a.ms2 != None else '-' }}</td>
+                <td>{{ '%.1f'|format(a.mb3) if a.mb3 is not none else '-' }}</td>
+                <td>{{ '%.1f'|format(a.mb4) if a.mb4 is not none else '-' }}</td>
+                <td>{{ '%.1f'|format(a.rs2) if a.rs2 is not none else '-' }}</td>
+                <td class="col-media">{{ '%.1f'|format(a.ms2) if a.ms2 is not none else '-' }}</td>
                 
-                <td>{{ a.final if a.final != None else '-' }}</td>
-                <td class="col-final">{{ a.ma if a.ma != None else '-' }}</td>
+                <td>{{ '%.1f'|format(a.final) if a.final is not none else '-' }}</td>
+                <td class="col-final">{{ '%.1f'|format(a.ma) if a.ma is not none else '-' }}</td>
                 
                 <td style="font-size: 9px;">
                     {% if a.situacao == 'EM RECUPERAÇÃO' %}
