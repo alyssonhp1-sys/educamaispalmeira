@@ -1,6 +1,7 @@
 from flask import Blueprint, render_template, redirect, url_for
-from flask_login import login_required
+from flask_login import login_required, current_user
 from src import db
+from src import authz
 from src.http import err
 from src.models import Aluno, Turma, Disciplina, Alocacao, RelatorioDescritivo
 from src.notas import calcular_notas_aluno
@@ -22,6 +23,8 @@ def _aluno_para_documento(aluno_id):
         return None, err("Este aluno está sem turma. Enturme o aluno antes de emitir o documento.", 400)
     if not aluno.turma.escola:
         return None, err("A escola vinculada a este aluno não foi encontrada.", 404)
+    if not authz.pode_ver_aluno(current_user, aluno):
+        return None, authz.recusa()
     return aluno, None
 
 
@@ -88,6 +91,8 @@ def relatorio_turma(turma_id, disciplina_id):
     escola = turma.escola
     if not escola:
         return err("A escola desta turma não foi encontrada.", 404)
+    if not authz.pode_relatorio(current_user, turma, disciplina_id):
+        return authz.recusa()
     alocacao = Alocacao.query.filter_by(turma_id=turma_id, disciplina_id=disciplina_id).first()
     nome_professor = alocacao.professor.nome if alocacao and alocacao.professor else "Não Atribuído"
     dados_alunos = []

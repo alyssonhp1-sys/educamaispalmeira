@@ -3,6 +3,7 @@ from flask_login import login_required, current_user
 from werkzeug.utils import secure_filename
 from src import db
 from src.http import ok, err, read_json_dict
+from src import authz
 from src.models import Escola, Usuario, Professor, Turma, Aviso, Planejamento, RegistroNota, RegistroFalta, Aluno, Alocacao, Disciplina, HistoricoAnual, RelatorioDescritivo, alunos_da_escola
 from src.utils import allowed_file
 import os, json
@@ -21,11 +22,17 @@ def buscar_alunos():
 
     query = Aluno.query.outerjoin(Turma, Aluno.turma_id == Turma.id)
 
-    # 1. Filtro de Segurança: gestor vê alunos da sua escola, inclusive sem turma
-    if current_user.papel == 'gestor_escolar':
+    if authz.gestor(current_user) or authz.coordenador(current_user):
         query = query.filter(
             (Aluno.escola_id == current_user.escola_id) | (Turma.escola_id == current_user.escola_id)
         )
+    elif authz.professor(current_user):
+        turmas_ids = authz.ids_turmas_alocadas(current_user)
+        if not turmas_ids:
+            return ok([])
+        query = query.filter(Aluno.turma_id.in_(turmas_ids))
+    elif not authz.municipal(current_user):
+        return ok([])
     
     # 2. Busca por nome ou CPF (case insensitive)
     alunos = query.filter(
@@ -39,6 +46,8 @@ def buscar_alunos():
 @api_bp.route('/api/escolas', methods=['POST'])
 @login_required
 def api_criar_escola():
+    if not authz.pode_gerir_estrutura_municipal(current_user):
+        return authz.recusa()
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
@@ -57,7 +66,8 @@ def api_criar_escola():
 @api_bp.route('/api/escolas/<int:id>', methods=['PUT'])
 @login_required
 def api_editar_escola(id):
-    if current_user.papel != 'dirigente': return err('Acesso negado', 403)
+    if not authz.pode_gerir_estrutura_municipal(current_user):
+        return authz.recusa()
     escola = db.session.get(Escola, id)
     if not escola: return err('Escola não encontrada', 404)
     
@@ -78,8 +88,8 @@ def api_criar_turma():
     if d is None:
         return err('JSON inválido ou ausente')
     if not d.get('nome') or not d.get('ano_letivo'): return err('Nome e Ano são obrigatórios')
-    if not current_user.escola_id:
-        return err('Usuário sem escola vinculada para criar turma')
+    if not authz.pode_criar_turma(current_user):
+        return authz.recusa()
     
     etapa = d.get('etapa', 'fundamental')
     db.session.add(Turma(
@@ -97,6 +107,8 @@ def encerrar_turma(id):
     if current_user.papel != 'gestor_escolar': return err('Sem permissão', 403)
     turma = db.session.get(Turma, id)
     if not turma: return err('Turma não encontrada', 404)
+    if not authz.pode_encerrar_turma(current_user, turma):
+        return authz.recusa()
 
     alunos = list(turma.alunos)
     for aluno in alunos:
@@ -134,15 +146,14 @@ def encerrar_turma(id):
 @api_bp.route('/api/turmas/<int:turma_id>/disciplinas/<int:disciplina_id>/notas', methods=['POST'])
 @login_required
 def salvar_notas(turma_id, disciplina_id):
-    if current_user.papel == 'coordenador_pedagogico': return err('Apenas leitura', 403)
-
     turma = db.session.get(Turma, turma_id)
     if not turma:
         return err('Turma não encontrada', 404)
-
     dados = request.get_json(silent=True)
     if not isinstance(dados, list):
         return err('Envie uma lista de lançamentos em JSON')
+    if not authz.pode_lancar_notas(current_user, turma, disciplina_id):
+        return authz.recusa()
 
     if turma.etapa_ensino == 'fundamental':
         disciplina = db.session.get(Disciplina, disciplina_id)
@@ -153,8 +164,11 @@ def salvar_notas(turma_id, disciplina_id):
                 return err('Cada lançamento deve ser um objeto JSON')
             if item.get('aluno_id') is None or item.get('valor') is None or not item.get('tipo') or item.get('bimestre') is None:
                 return err('Campos obrigatórios ausentes no lançamento (aluno_id, valor, tipo, bimestre)')
-            if not db.session.get(Aluno, item['aluno_id']):
+            aluno_item = db.session.get(Aluno, item['aluno_id'])
+            if not aluno_item:
                 return err('Aluno não encontrado', 404)
+            if aluno_item.turma_id != turma.id:
+                return authz.recusa('Aluno não pertence a esta turma')
             try:
                 int(item['bimestre'])
             except (TypeError, ValueError):
@@ -185,8 +199,11 @@ def salvar_notas(turma_id, disciplina_id):
                 return err('Cada lançamento deve ser um objeto JSON')
             if item.get('aluno_id') is None or not item.get('eixo') or item.get('bimestre') is None or not item.get('avaliacao'):
                 return err('Campos obrigatórios ausentes no parecer (aluno_id, eixo, bimestre, avaliacao)')
-            if not db.session.get(Aluno, item['aluno_id']):
+            aluno_item = db.session.get(Aluno, item['aluno_id'])
+            if not aluno_item:
                 return err('Aluno não encontrado', 404)
+            if aluno_item.turma_id != turma.id:
+                return authz.recusa('Aluno não pertence a esta turma')
         for item in dados:
             RelatorioDescritivo.query.filter_by(aluno_id=item['aluno_id'], eixo=item['eixo'], bimestre=item['bimestre']).delete()
             db.session.add(RelatorioDescritivo(aluno_id=item['aluno_id'], eixo=item['eixo'], bimestre=item['bimestre'], avaliacao=item['avaliacao'], observacao=item.get('observacao', '')))
@@ -201,6 +218,8 @@ def api_monitoramento(turma_id, disciplina_id):
     turma = db.session.get(Turma, turma_id)
     if not turma:
         return err('Turma não encontrada', 404)
+    if not authz.pode_ver_diario(current_user, turma, disciplina_id):
+        return authz.recusa()
     res = []
     
     if turma.etapa_ensino == 'infantil':
@@ -232,11 +251,18 @@ def api_criar_professor():
         return err('JSON inválido ou ausente')
     if not d.get('nome') or not d.get('cpf'):
         return err('Nome e CPF são obrigatórios')
-    eid = current_user.escola_id if current_user.escola_id else d.get('escola_id')
+    if authz.gestor(current_user):
+        eid = current_user.escola_id
+    elif authz.municipal(current_user):
+        eid = d.get('escola_id')
+    else:
+        return authz.recusa()
     if not eid:
         return err('Informe a escola')
     if not db.session.get(Escola, eid):
         return err('Escola não encontrada', 404)
+    if not authz.pode_criar_professor(current_user, eid):
+        return authz.recusa()
     if Usuario.query.filter_by(login=d['cpf']).first():
         return err('CPF existe')
     u = Usuario(login=d['cpf'], nome=d['nome'], papel='professor', escola_id=eid, primeiro_acesso=True)
@@ -251,6 +277,8 @@ def api_criar_professor():
 def adicionar_coordenador(escola_id):
     if not db.session.get(Escola, escola_id):
         return err('Escola não encontrada', 404)
+    if not authz.pode_criar_coordenador(current_user, escola_id):
+        return authz.recusa()
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
@@ -270,6 +298,8 @@ def api_criar_diretor(escola_id):
     e = db.session.get(Escola, escola_id)
     if not e:
         return err('Escola não encontrada', 404)
+    if not authz.pode_criar_diretor(current_user):
+        return authz.recusa()
     if Usuario.query.filter_by(login=e.inep).first():
         return err('Diretor existe')
     db.session.add(Usuario(login=e.inep, nome='Diretor(a)', papel='gestor_escolar', escola_id=e.id))
@@ -279,6 +309,8 @@ def api_criar_diretor(escola_id):
 @api_bp.route('/api/disciplinas', methods=['POST'])
 @login_required
 def api_criar_disciplina():
+    if not authz.pode_criar_disciplina(current_user):
+        return authz.recusa()
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
@@ -304,14 +336,16 @@ def matricular_aluno():
         dn = datetime.strptime(d['data_nascimento'], '%Y-%m-%d').date()
     except Exception:
         dn = None
-    turma = db.session.get(Turma, d.get('turma_id')) if d.get('turma_id') else None
-    escola_id = None
-    if turma:
-        escola_id = turma.escola_id
-    elif current_user.escola_id:
-        escola_id = current_user.escola_id
+    turma = None
+    if d.get('turma_id'):
+        turma = db.session.get(Turma, d.get('turma_id'))
+        if not turma:
+            return err('Turma não encontrada', 404)
+    if not authz.pode_matricular(current_user, turma):
+        return authz.recusa()
+    escola_id = turma.escola_id if turma else current_user.escola_id
     novo_aluno = Aluno(
-        nome=d['nome'], cpf=d['cpf'], turma_id=d.get('turma_id'),
+        nome=d['nome'], cpf=d['cpf'], turma_id=turma.id if turma else None,
         escola_id=escola_id,
         data_nascimento=dn, local_nascimento=d.get('local_nascimento'),
         endereco=d.get('endereco'), telefone=d.get('telefone'),
@@ -332,12 +366,16 @@ def alocar_professor():
         return err('JSON inválido ou ausente')
     if not d.get('turma_id') or not d.get('professor_id') or not d.get('disciplina_id'):
         return err('Professor, turma e disciplina são obrigatórios')
-    if not db.session.get(Turma, d['turma_id']):
+    turma = db.session.get(Turma, d['turma_id'])
+    if not turma:
         return err('Turma não encontrada', 404)
-    if not db.session.get(Professor, d['professor_id']):
+    prof = db.session.get(Professor, d['professor_id'])
+    if not prof:
         return err('Professor não encontrado', 404)
     if not db.session.get(Disciplina, d['disciplina_id']):
         return err('Disciplina não encontrada', 404)
+    if not authz.pode_alocar(current_user, turma, prof):
+        return authz.recusa()
     ex = Alocacao.query.filter_by(turma_id=d['turma_id'], disciplina_id=d['disciplina_id']).first()
     if ex:
         ex.professor_id = d['professor_id']
@@ -349,53 +387,73 @@ def alocar_professor():
 @api_bp.route('/api/excluir/<tipo>/<int:id>', methods=['DELETE'])
 @login_required
 def excluir_item(tipo, id):
-    item = None
     if tipo == 'aviso':
         item = db.session.get(Aviso, id)
-        if item and (current_user.papel == 'dirigente' or item.autor_id == current_user.id or item.escola_destino_id == current_user.escola_id):
-            db.session.delete(item)
-            db.session.commit()
-            return ok({'mensagem': 'Excluído'})
-        return err('Sem permissão', 403)
+        if not item:
+            return err('Aviso não encontrado', 404)
+        if not authz.pode_excluir_aviso(current_user, item):
+            return authz.recusa()
+        db.session.delete(item)
+        db.session.commit()
+        return ok({'mensagem': 'Excluído'})
 
     model_map = {'turma': Turma, 'aluno': Aluno, 'professor': Professor, 'escola': Escola, 'usuario': Usuario, 'disciplina': Disciplina}
-    if current_user.papel in ['dirigente', 'gestor_escolar']:
-        model = model_map.get(tipo)
-        if not model:
-            return err('Tipo inválido')
-        item = db.session.get(model, id)
+    model = model_map.get(tipo)
+    if not model:
+        return err('Tipo inválido')
+    item = db.session.get(model, id)
+    if not item:
+        return err('Item não encontrado', 404)
 
-    if item:
-        try:
-            if tipo == 'turma':
-                turma = item
-                if Planejamento.query.filter_by(turma_id=turma.id).count():
-                    return err('Não é possível excluir esta turma pois existem planejamentos vinculados. Encerre o ano ou remova os planejamentos primeiro.')
-                for aluno in list(turma.alunos):
-                    if not aluno.escola_id:
-                        aluno.escola_id = turma.escola_id
-                    aluno.turma_id = None
-                db.session.flush()
-            elif tipo == 'escola':
-                n_turmas = Turma.query.filter_by(escola_id=item.id).count()
-                n_profs = Professor.query.filter_by(escola_id=item.id).count()
-                n_alunos = len(alunos_da_escola(item.id))
-                if n_turmas or n_profs or n_alunos:
-                    return err('Não é possível excluir esta escola pois ela possui turmas, professores ou alunos vinculados. Remova ou realoque as dependências primeiro.')
-            if tipo == 'professor' and item.usuario:
-                db.session.delete(item.usuario)
-            db.session.delete(item)
-            db.session.commit()
-            return ok({'mensagem': 'Excluído'})
-        except IntegrityError:
-            db.session.rollback()
-            msg = f'Não é possível excluir este(a) {tipo} pois ele(a) possui vínculos ativos (alunos, alocações, etc.) no sistema. Remova as dependências primeiro.'
-            return err(msg)
-        except Exception:
-            db.session.rollback()
-            return err('Erro interno ao excluir. Verifique o console do servidor.', 500)
+    if tipo == 'escola':
+        if not authz.pode_gerir_estrutura_municipal(current_user):
+            return authz.recusa()
+    elif tipo == 'turma':
+        if not authz.pode_excluir_turma(current_user, item):
+            return authz.recusa()
+    elif tipo == 'aluno':
+        if not authz.pode_gerir_aluno(current_user, item):
+            return authz.recusa()
+    elif tipo == 'professor':
+        if not authz.pode_gerir_professor(current_user, item):
+            return authz.recusa()
+    elif tipo == 'usuario':
+        if not authz.pode_gerir_usuario(current_user, item):
+            return authz.recusa()
+    elif tipo == 'disciplina':
+        if not authz.pode_criar_disciplina(current_user):
+            return authz.recusa()
+    else:
+        return err('Tipo inválido')
 
-    return err('Item não encontrado ou sem permissão', 404)
+    try:
+        if tipo == 'turma':
+            turma = item
+            if Planejamento.query.filter_by(turma_id=turma.id).count():
+                return err('Não é possível excluir esta turma pois existem planejamentos vinculados. Encerre o ano ou remova os planejamentos primeiro.')
+            for aluno in list(turma.alunos):
+                if not aluno.escola_id:
+                    aluno.escola_id = turma.escola_id
+                aluno.turma_id = None
+            db.session.flush()
+        elif tipo == 'escola':
+            n_turmas = Turma.query.filter_by(escola_id=item.id).count()
+            n_profs = Professor.query.filter_by(escola_id=item.id).count()
+            n_alunos = len(alunos_da_escola(item.id))
+            if n_turmas or n_profs or n_alunos:
+                return err('Não é possível excluir esta escola pois ela possui turmas, professores ou alunos vinculados. Remova ou realoque as dependências primeiro.')
+        if tipo == 'professor' and item.usuario:
+            db.session.delete(item.usuario)
+        db.session.delete(item)
+        db.session.commit()
+        return ok({'mensagem': 'Excluído'})
+    except IntegrityError:
+        db.session.rollback()
+        msg = f'Não é possível excluir este(a) {tipo} pois ele(a) possui vínculos ativos (alunos, alocações, etc.) no sistema. Remova as dependências primeiro.'
+        return err(msg)
+    except Exception:
+        db.session.rollback()
+        return err('Erro interno ao excluir. Verifique o console do servidor.', 500)
 
 
 @api_bp.route('/api/editar/<tipo>/<int:id>', methods=['PUT'])
@@ -408,6 +466,8 @@ def editar_item(tipo, id):
         i = db.session.get(Usuario, id)
         if not i:
             return err('Usuário não encontrado', 404)
+        if not authz.pode_gerir_usuario(current_user, i):
+            return authz.recusa()
         if not d.get('login'):
             return err('Informe o login')
         i.login = d['login']
@@ -416,6 +476,8 @@ def editar_item(tipo, id):
         i = db.session.get(Professor, id)
         if not i:
             return err('Professor não encontrado', 404)
+        if not authz.pode_gerir_professor(current_user, i):
+            return authz.recusa()
         if not d.get('nome') or not d.get('cpf'):
             return err('Nome e CPF são obrigatórios')
         if not i.usuario:
@@ -434,6 +496,8 @@ def reverter_transf(id):
     a = db.session.get(Aluno, id)
     if not a:
         return err('Aluno não encontrado', 404)
+    if not authz.pode_reverter_transferencia(current_user, a):
+        return authz.recusa()
     a.situacao = 'cursando'
     db.session.commit()
     return ok({'mensagem': 'Revertido'})
@@ -450,6 +514,8 @@ def enviar_plan():
     turma = db.session.get(Turma, turma_id)
     if not turma:
         return err('Turma não encontrada', 404)
+    if not authz.pode_enviar_plano(current_user, turma):
+        return authz.recusa()
     conteudo = request.form.get('conteudo')
     if not conteudo:
         return err('Informe o conteúdo do planejamento')
@@ -473,6 +539,8 @@ def arq_plan(id):
     p = db.session.get(Planejamento, id)
     if not p:
         return err('Planejamento não encontrado', 404)
+    if not authz.pode_arquivar_plano(current_user, p):
+        return authz.recusa()
     p.arquivado = not p.arquivado
     db.session.commit()
     return ok({'ok': True, 'arquivado': p.arquivado})
@@ -485,6 +553,8 @@ def aval_plan(id):
     p = db.session.get(Planejamento, id)
     if not p:
         return err('Planejamento não encontrado', 404)
+    if not authz.pode_avaliar_plano(current_user, p):
+        return authz.recusa()
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
@@ -499,16 +569,21 @@ def aval_plan(id):
 @api_bp.route('/avisos/novo', methods=['POST'])
 @login_required
 def criar_aviso_api():
+    if not authz.pode_criar_aviso(current_user):
+        return authz.recusa()
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
     if not d.get('titulo') or not d.get('conteudo'):
         return err('Título e conteúdo são obrigatórios')
-    dest = d.get('escola_id') if current_user.papel in ['dirigente', 'secretaria'] and d.get('escola_id') != 'todos' else current_user.escola_id
-    try:
-        dest_id = int(dest) if dest else None
-    except (TypeError, ValueError):
-        return err('Escola de destino inválida')
+    if authz.municipal(current_user):
+        dest = d.get('escola_id') if d.get('escola_id') != 'todos' else None
+        try:
+            dest_id = int(dest) if dest else None
+        except (TypeError, ValueError):
+            return err('Escola de destino inválida')
+    else:
+        dest_id = current_user.escola_id
     db.session.add(Aviso(
         titulo=d['titulo'],
         conteudo=d['conteudo'],

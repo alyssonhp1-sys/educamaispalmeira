@@ -2,6 +2,7 @@ from flask import Blueprint
 from flask_login import login_required, current_user
 from src import db
 from src.http import ok, err
+from src import authz
 from src.models import (
     Escola, Professor, Usuario, Aluno, Aviso, Turma, Planejamento,
     Disciplina, alunos_da_escola,
@@ -264,23 +265,24 @@ def api_turma_painel(turma_id):
     turma = db.session.get(Turma, turma_id)
     if not turma:
         return err("Turma não encontrada", 404)
+    if not authz.pode_ver_turma(current_user, turma):
+        return authz.recusa()
 
     pode_editar, is_coord, disciplinas = False, False, []
+    if authz.municipal(current_user) or (
+        current_user.papel in ["gestor_escolar", "coordenador_pedagogico"]
+        and current_user.escola_id == turma.escola_id
+    ):
+        is_coord = True
+        disciplinas = Disciplina.query.all()
+        pode_editar = False
+    elif authz.professor(current_user) and current_user.professor:
+        aloc = [a for a in current_user.professor.alocacoes if a.turma_id == turma_id]
+        pode_editar = turma.status != "concluida" and bool(aloc)
+        disciplinas = [a.disciplina for a in aloc if a.disciplina]
+
     if turma.status == "concluida":
-        pode_editar, is_coord = False, True
-        disciplinas = Disciplina.query.all()
-    elif current_user.papel == "professor":
-        if current_user.professor:
-            aloc = [a for a in current_user.professor.alocacoes if a.turma_id == turma_id]
-            if aloc:
-                pode_editar = True
-                disciplinas = [a.disciplina for a in aloc if a.disciplina]
-    elif current_user.papel in ["dirigente", "gestor_escolar", "secretaria"]:
-        pode_editar, is_coord = True, True
-        disciplinas = Disciplina.query.all()
-    elif current_user.papel == "coordenador_pedagogico":
-        pode_editar, is_coord = False, True
-        disciplinas = Disciplina.query.all()
+        pode_editar = False
 
     return ok({
         "turma": turma_payload(turma, incluir_alunos=True),

@@ -112,13 +112,32 @@ class IntegridadeAlunosTest(unittest.TestCase):
         })
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
         aluno_id = _json(resp)[0]["id"]
+        escola_id = dash["escola"]["id"]
 
+        self._login("admin", "admin123")
+        resp = self.client.post("/api/professores", json={
+            "nome": "Prof Encerramento",
+            "cpf": "55500011122",
+            "escola_id": escola_id,
+        })
+        self.assertEqual(resp.status_code, 200, _json(resp)[1])
+        self._login("22222222", "123456")
+        dash = _json(self.client.get("/api/dashboard"))[0]
+        prof_id = next(p["id"] for p in dash["professores"] if p["cpf"] == "55500011122")
+        resp = self.client.post("/api/alocacoes", json={
+            "professor_id": prof_id,
+            "turma_id": turma_id,
+            "disciplina_id": disc_id,
+        })
+        self.assertEqual(resp.status_code, 200, _json(resp)[1])
+        self._login("55500011122", "")
         resp = self.client.post(
             f"/api/turmas/{turma_id}/disciplinas/{disc_id}/notas",
             json=[{"aluno_id": aluno_id, "valor": "7.5", "tipo": "nota", "bimestre": 11}],
         )
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
 
+        self._login("22222222", "123456")
         resp = self.client.post(f"/api/turmas/{turma_id}/encerrar")
         self.assertEqual(resp.status_code, 200, _json(resp)[1])
 

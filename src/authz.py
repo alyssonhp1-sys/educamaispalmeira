@@ -1,0 +1,206 @@
+from src.http import err
+from src.models import Alocacao
+
+
+def municipal(user):
+    return user.papel in ("dirigente", "secretaria")
+
+
+def gestor(user):
+    return user.papel == "gestor_escolar"
+
+
+def coordenador(user):
+    return user.papel == "coordenador_pedagogico"
+
+
+def professor(user):
+    return user.papel == "professor"
+
+
+def recusa(mensagem="Acesso negado"):
+    return err(mensagem, 403)
+
+
+def escola_do_aluno(aluno):
+    if aluno.escola_id:
+        return aluno.escola_id
+    if aluno.turma:
+        return aluno.turma.escola_id
+    return None
+
+
+def alocado(user, turma_id, disciplina_id=None):
+    if not professor(user) or not getattr(user, "professor", None):
+        return False
+    q = Alocacao.query.filter_by(professor_id=user.professor.id, turma_id=turma_id)
+    if disciplina_id not in (None, 0):
+        q = q.filter_by(disciplina_id=disciplina_id)
+    return q.first() is not None
+
+
+def ids_turmas_alocadas(user):
+    if not professor(user) or not getattr(user, "professor", None):
+        return []
+    return list({a.turma_id for a in user.professor.alocacoes})
+
+
+def pode_ver_turma(user, turma):
+    if municipal(user):
+        return True
+    if user.papel in ("gestor_escolar", "coordenador_pedagogico"):
+        return user.escola_id == turma.escola_id
+    if professor(user):
+        return alocado(user, turma.id)
+    return False
+
+
+def pode_ver_diario(user, turma, disciplina_id=None):
+    if municipal(user):
+        return True
+    if user.papel in ("gestor_escolar", "coordenador_pedagogico"):
+        return user.escola_id == turma.escola_id
+    if professor(user):
+        if turma.etapa_ensino == "infantil":
+            return alocado(user, turma.id)
+        return alocado(user, turma.id, disciplina_id)
+    return False
+
+
+def pode_lancar_notas(user, turma, disciplina_id=None):
+    if not professor(user):
+        return False
+    if turma.status == "concluida":
+        return False
+    if turma.etapa_ensino == "infantil":
+        return alocado(user, turma.id)
+    return alocado(user, turma.id, disciplina_id)
+
+
+def pode_ver_aluno(user, aluno):
+    if municipal(user):
+        return True
+    eid = escola_do_aluno(aluno)
+    if user.papel in ("gestor_escolar", "coordenador_pedagogico"):
+        return eid is not None and user.escola_id == eid
+    if professor(user):
+        return bool(aluno.turma_id) and alocado(user, aluno.turma_id)
+    return False
+
+
+def pode_gerir_aluno(user, aluno):
+    if municipal(user):
+        return True
+    if gestor(user):
+        return escola_do_aluno(aluno) == user.escola_id
+    return False
+
+
+def pode_matricular(user, turma):
+    if not gestor(user) or not user.escola_id:
+        return False
+    if turma:
+        return user.escola_id == turma.escola_id
+    return True
+
+
+def pode_criar_turma(user):
+    return gestor(user) and bool(user.escola_id)
+
+
+def pode_encerrar_turma(user, turma):
+    return gestor(user) and user.escola_id == turma.escola_id
+
+
+def pode_excluir_turma(user, turma):
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == turma.escola_id
+
+
+def pode_gerir_estrutura_municipal(user):
+    return municipal(user)
+
+
+def pode_criar_professor(user, escola_id):
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == escola_id
+
+
+def pode_gerir_professor(user, prof):
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == prof.escola_id
+
+
+def pode_alocar(user, turma, prof):
+    if turma.escola_id != prof.escola_id:
+        return False
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == turma.escola_id
+
+
+def pode_criar_disciplina(user):
+    return municipal(user) or gestor(user)
+
+
+def pode_enviar_plano(user, turma):
+    return professor(user) and alocado(user, turma.id)
+
+
+def pode_avaliar_plano(user, plan):
+    if not coordenador(user) or not plan.turma:
+        return False
+    return user.escola_id == plan.turma.escola_id
+
+
+def pode_arquivar_plano(user, plan):
+    if professor(user) and getattr(user, "professor", None):
+        return plan.professor_id == user.professor.id
+    if coordenador(user) and plan.turma:
+        return user.escola_id == plan.turma.escola_id
+    return False
+
+
+def pode_relatorio(user, turma, disciplina_id=None):
+    return pode_ver_diario(user, turma, disciplina_id)
+
+
+def pode_criar_coordenador(user, escola_id):
+    if municipal(user):
+        return True
+    return gestor(user) and user.escola_id == escola_id
+
+
+def pode_criar_diretor(user):
+    return municipal(user)
+
+
+def pode_gerir_usuario(user, alvo):
+    if municipal(user):
+        return True
+    if not gestor(user) or not user.escola_id:
+        return False
+    if alvo.papel in ("dirigente", "secretaria"):
+        return False
+    return alvo.escola_id == user.escola_id
+
+
+def pode_reverter_transferencia(user, aluno):
+    return pode_gerir_aluno(user, aluno)
+
+
+def pode_criar_aviso(user):
+    return municipal(user) or gestor(user)
+
+
+def pode_excluir_aviso(user, aviso):
+    if municipal(user):
+        return True
+    if aviso.autor_id == user.id:
+        return True
+    if gestor(user):
+        return aviso.escola_destino_id in (None, user.escola_id)
+    return False
