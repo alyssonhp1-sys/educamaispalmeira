@@ -9,6 +9,7 @@ export default function DashboardMunicipal({ data, onReload }) {
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const mediaAtual = data.configuracaoAcademica?.mediaMinima ?? MEDIA_MINIMA_PADRAO;
+  const ind = data.indicadores || {};
   const [mediaMinima, setMediaMinima] = useState(mediaAtual);
   const [senhaConfirmacao, setSenhaConfirmacao] = useState("");
   const [cfgMsg, setCfgMsg] = useState("");
@@ -77,25 +78,30 @@ export default function DashboardMunicipal({ data, onReload }) {
     <>
       <div className="toolbar mb">
         <div>
-          <h1 style={{ color: "var(--primary-orange)", margin: 0 }}>Painel Municipal</h1>
-          <p className="muted">Gestão de Rede de Ensino</p>
+          <p className="kicker">Secretaria Municipal de Educação · Palmeira do Piauí</p>
+          <h1 className="page-title">Painel da rede municipal</h1>
+          <p className="muted">Educa+ Palmeira — visão consolidada das escolas, matrículas e critério de aprovação.</p>
         </div>
         <button className="btn btn-success" onClick={() => { setForm({ ofertaInfantil: true, ofertaFundamental: true }); setModal("escola"); }}>
           <i className="fas fa-plus-circle" /> Cadastrar Escola
         </button>
       </div>
 
-      <div className="grid grid-4 mb">
-        <div className="stat"><h2>{data.escolas.length}</h2><p>Escolas</p></div>
-        <div className="stat click" onClick={() => setModal("gestores")}><h2>{data.gestores.length}</h2><p>Diretores</p></div>
+      <div className="grid-stats mb">
+        <div className="stat"><h2>{ind.totalEscolas ?? data.escolas.length}</h2><p>Escolas</p></div>
+        <div className="stat"><h2>{ind.totalAlunos ?? data.totalAlunos ?? 0}</h2><p>Alunos</p></div>
+        <div className="stat click" onClick={() => setModal("profs")}><h2>{ind.totalProfessores ?? data.professores.length}</h2><p>Professores</p></div>
+        <div className="stat"><h2>{ind.turmasAtivas ?? 0}</h2><p>Turmas ativas</p></div>
+        <div className="stat click" onClick={() => setModal("gestores")}><h2>{data.gestores.length}</h2><p>Dirigentes escolares</p></div>
         <div className="stat click" onClick={() => setModal("coords")}><h2>{data.coordenadores.length}</h2><p>Coordenadores</p></div>
-        <div className="stat click" onClick={() => setModal("profs")}><h2>{data.professores.length}</h2><p>Professores</p></div>
+        <div className="stat"><h2>{ind.alunosEmRisco ?? 0}</h2><p>Alunos em risco</p></div>
+        <div className="stat"><h2>{(ind.mediaMinima ?? mediaAtual).toString().replace(".", ",")}</h2><p>Média mínima</p></div>
       </div>
 
       <div className="card mb">
         <div className="card-header"><i className="fas fa-graduation-cap" /> Configurações Acadêmicas</div>
         <div className="card-body">
-          <p className="muted">Critério de aprovação vigente na rede. Alterações valem no próximo cálculo, sem editar o sistema.</p>
+          <p className="muted">Critério de aprovação vigente na rede municipal. Alunos ativos: {ind.alunosAtivos ?? "—"}. Sem turma: {ind.alunosSemTurma ?? "—"}. Planos em análise: {ind.planejamentosPendentes ?? "—"}.</p>
           {cfgMsg && <div className="alert alert-success">{cfgMsg}</div>}
           {cfgErro && <div className="alert alert-danger">{cfgErro}</div>}
           <div className="grid grid-2">
@@ -132,9 +138,9 @@ export default function DashboardMunicipal({ data, onReload }) {
       </div>
 
       <div className="card">
-        <div className="card-header"><i className="fas fa-list" /> Rede de Ensino</div>
+        <div className="card-header"><i className="fas fa-list" /> Escolas da rede de Palmeira do Piauí</div>
         <table>
-          <thead><tr><th>INEP</th><th>Nome da Escola</th><th></th></tr></thead>
+          <thead><tr><th>INEP</th><th>Escola</th><th></th></tr></thead>
           <tbody>
             {data.escolas.map((e) => (
               <tr key={e.id}>
@@ -152,7 +158,7 @@ export default function DashboardMunicipal({ data, onReload }) {
                 </td>
               </tr>
             ))}
-            {!data.escolas.length && <tr><td colSpan="3" className="muted" style={{ textAlign: "center" }}>Vazio.</td></tr>}
+            {!data.escolas.length && <tr><td colSpan="3" className="muted" style={{ textAlign: "center" }}>Nenhuma escola cadastrada na rede.</td></tr>}
           </tbody>
         </table>
       </div>

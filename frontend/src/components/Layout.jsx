@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Modal from "./Modal.jsx";
 import { request, jsonBody } from "../api.js";
+import { rotuloPapel } from "../ui.js";
 
 export default function Layout({ user, onLogout, onUserUpdate, children }) {
   const [senhaOpen, setSenhaOpen] = useState(false);
@@ -27,13 +28,16 @@ export default function Layout({ user, onLogout, onUserUpdate, children }) {
       <nav className="navbar">
         <div className="navbar-inner">
           <Link className="brand" to="/">
-            <img src="/static/img/logo.png" alt="Logo" onError={(e) => { e.target.style.display = "none"; }} />
-            <span>EDUCA+ <span>PALMEIRA</span></span>
+            <img src="/static/img/logo.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
+            <span className="brand-text">
+              <strong>Educa+ <span>Palmeira</span></strong>
+              <small>Secretaria Municipal de Educação</small>
+            </span>
           </Link>
           <div className="nav-actions">
             <div className="user-chip">
-              <small>Logado como</small>
-              <strong>{user?.login}</strong>
+              <small>{rotuloPapel(user?.papel)}</small>
+              <strong>{user?.nome || user?.login}</strong>
             </div>
             <button className="btn btn-light" title="Alterar senha" onClick={() => setSenhaOpen(true)}>
               <i className="fas fa-cog" />
@@ -45,7 +49,7 @@ export default function Layout({ user, onLogout, onUserUpdate, children }) {
         </div>
       </nav>
       <div className="container">{children}</div>
-      <footer className="page-footer">© 2026 Secretaria Municipal de Educação</footer>
+      <footer className="page-footer">Prefeitura Municipal de Palmeira do Piauí · Secretaria Municipal de Educação · Educa+ Palmeira · 2026</footer>
       {senhaOpen && (
         <Modal title="Segurança" onClose={() => setSenhaOpen(false)}>
           <form onSubmit={salvarSenha}>

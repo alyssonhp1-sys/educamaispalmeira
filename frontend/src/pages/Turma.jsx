@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { request, jsonBody } from "../api.js";
 import { calcAnual, calcBimestre, calcSemestre, MEDIA_MINIMA_PADRAO, parseNota } from "../notas.js";
+import { rotuloEtapa } from "../ui.js";
 
 const EIXOS = [
   "Eu, o outro e o nós",
@@ -32,11 +33,20 @@ function GradeCell({ value, disabled, cls, onChange }) {
   );
 }
 
-function DiarioFundamental({ painel }) {
+function DiarioFundamental({ painel, aba, setAba }) {
   const { podeEditar, isCoord, disciplinas, turma, mediaMinima } = painel;
   const corte = mediaMinima == null ? MEDIA_MINIMA_PADRAO : mediaMinima;
   const [discId, setDiscId] = useState("");
   const [rows, setRows] = useState({});
+  const [msg, setMsg] = useState("");
+  const [erro, setErro] = useState("");
+
+  useEffect(() => {
+    if (disciplinas.length === 1) {
+      carregar(String(disciplinas[0].id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function setAluno(id, patch) {
     setRows((prev) => ({ ...prev, [id]: { ...emptyRow(), ...(prev[id] || {}), ...patch } }));
@@ -44,6 +54,8 @@ function DiarioFundamental({ painel }) {
 
   async function carregar(id) {
     setDiscId(id);
+    setMsg("");
+    setErro("");
     const base = {};
     turma.alunos.forEach((a) => {
       base[a.id] = { ...emptyRow(), transferido: a.situacao === "transferido" };
@@ -82,8 +94,9 @@ function DiarioFundamental({ painel }) {
     setAluno(id, { notas: { ...row.notas, [cod]: raw } });
   }
 
-  async function salvar() {
-    if (!podeEditar) return alert("Leitura.");
+  async function salvarNotas() {
+    if (!podeEditar) return setErro("Este diário está em modo leitura.");
+    setErro("");
     const dados = [];
     turma.alunos.forEach((a) => {
       const row = rows[a.id] || emptyRow();
@@ -94,98 +107,222 @@ function DiarioFundamental({ painel }) {
       Object.entries(row.notas).forEach(([cod, valor]) => {
         if (valor !== "" && valor != null) dados.push({ aluno_id: a.id, bimestre: Number(cod), valor, tipo: "nota" });
       });
-      Object.entries(row.faltas).forEach(([bim, valor]) => {
-        if (valor !== "" && valor != null) dados.push({ aluno_id: a.id, bimestre: Number(bim), valor, tipo: "falta" });
+    });
+    try {
+      await request(`/api/turmas/${turma.id}/disciplinas/${discId}/notas`, { method: "POST", body: jsonBody(dados) });
+      setMsg("Notas salvas. As faltas desta disciplina foram preservadas.");
+    } catch (e) {
+      setErro(e.message || "Não foi possível salvar as notas.");
+    }
+  }
+
+  async function salvarFaltas() {
+    if (!podeEditar) return setErro("Este diário está em modo leitura.");
+    setErro("");
+    const dados = [];
+    turma.alunos.forEach((a) => {
+      const row = rows[a.id] || emptyRow();
+      if (row.transferido) return;
+      [1, 2, 3, 4].forEach((b) => {
+        const bruto = row.faltas[b];
+        const valor = bruto === "" || bruto == null ? 0 : bruto;
+        dados.push({ aluno_id: a.id, bimestre: b, valor, tipo: "falta" });
       });
     });
-    await request(`/api/turmas/${turma.id}/disciplinas/${discId}/notas`, { method: "POST", body: jsonBody(dados) });
-    alert("Salvo!");
+    try {
+      await request(`/api/turmas/${turma.id}/disciplinas/${discId}/notas`, { method: "POST", body: jsonBody(dados) });
+      setMsg("Faltas bimestrais salvas. As notas desta disciplina foram preservadas.");
+    } catch (e) {
+      setErro(e.message || "Não foi possível salvar as faltas.");
+    }
   }
+
+  const discNome = disciplinas.find((d) => String(d.id) === String(discId))?.nome;
 
   return (
     <>
-      <div className="card-body toolbar" style={{ background: "#f8f9fa" }}>
+      <div className="card-body toolbar diario-toolbar">
         <select className="input" style={{ maxWidth: 320 }} value={discId} onChange={(e) => carregar(e.target.value)}>
-          <option value="">Selecione a Disciplina...</option>
+          <option value="">Selecione a disciplina...</option>
           {disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
         </select>
-        {podeEditar && <button className="btn btn-success" onClick={salvar} disabled={!discId}><i className="fas fa-save" /> SALVAR</button>}
+        <div className="tabs" style={{ margin: 0 }}>
+          {[["notas", "Notas"], ["frequencia", "Frequência"], ["documentos", "Documentos"]].map(([k, l]) => (
+            <button key={k} className={`tab ${aba === k ? "active" : ""}`} onClick={() => setAba(k)}>{l}</button>
+          ))}
+        </div>
       </div>
-      <div className="table-wrap">
-        <table className="table-journal">
-          <thead>
-            <tr>
-              <th rowSpan="3" className="sticky-name">ALUNO</th>
-              <th colSpan="10">1º SEMESTRE</th>
-              <th colSpan="10">2º SEMESTRE</th>
-              <th colSpan="3">FINAL</th>
-            </tr>
-            <tr>
-              <th colSpan="4">1º BIM</th><th colSpan="4">2º BIM</th><th rowSpan="2" className="bg-rs">RS</th><th rowSpan="2" className="bg-ms">MS1</th>
-              <th colSpan="4">3º BIM</th><th colSpan="4">4º BIM</th><th rowSpan="2" className="bg-rs">RS</th><th rowSpan="2" className="bg-ms">MS2</th>
-              <th rowSpan="2">PF</th><th rowSpan="2" className="bg-final">MA</th><th rowSpan="2">SIT</th>
-            </tr>
-            <tr>
-              <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
-              <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
-              <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
-              <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
-            </tr>
-          </thead>
-          <tbody>
-            {turma.alunos.map((a) => {
-              const row = rows[a.id] || emptyRow();
-              const r = resumo(row);
-              const lock = !discId || !podeEditar || row.transferido;
-              const n = (cod) => row.notas[cod] ?? "";
-              return (
+      {msg && <div className="alert alert-success" style={{ margin: "0 1.2rem 1rem" }}>{msg}</div>}
+      {erro && <div className="alert alert-danger" style={{ margin: "0 1.2rem 1rem" }}>{erro}</div>}
+
+      {aba === "frequencia" && (
+        <div className="card-body">
+          <div className="alert alert-info">
+            Lançamento de <strong>faltas bimestrais</strong> desta disciplina (total no período).
+            A chamada diária prevista no RF04 permanece como <strong>pendência de escopo</strong> — não exige redesenho do banco nesta entrega.
+          </div>
+          {!discId && <p className="muted">Selecione a disciplina para lançar ou consultar as faltas. Somente o professor alocado pode alterar.</p>}
+          {!!discId && (
+            <>
+              <div className="toolbar mb">
+                <p className="muted" style={{ margin: 0 }}>Disciplina: <strong>{discNome}</strong></p>
+                {podeEditar && <button className="btn btn-success" onClick={salvarFaltas}><i className="fas fa-save" /> Salvar faltas</button>}
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Aluno</th>
+                      <th>1º bim.</th>
+                      <th>2º bim.</th>
+                      <th>3º bim.</th>
+                      <th>4º bim.</th>
+                      <th>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {turma.alunos.map((a) => {
+                      const row = rows[a.id] || emptyRow();
+                      const lock = !podeEditar || row.transferido;
+                      const q = (b) => Number(row.faltas[b] || 0) || 0;
+                      const total = q(1) + q(2) + q(3) + q(4);
+                      return (
+                        <tr key={a.id}>
+                          <td>
+                            <strong>{a.nome}</strong>
+                            {row.transferido && <span className="badge" style={{ marginLeft: 8 }}>Transferido</span>}
+                          </td>
+                          {[1, 2, 3, 4].map((b) => (
+                            <td key={b}>
+                              <input
+                                className="input input-faltas"
+                                type="number"
+                                min="0"
+                                disabled={lock}
+                                value={row.faltas[b] ?? ""}
+                                onChange={(e) => setAluno(a.id, { faltas: { ...row.faltas, [b]: e.target.value } })}
+                              />
+                            </td>
+                          ))}
+                          <td><strong>{total}</strong></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {aba === "documentos" && (
+        <div className="card-body">
+          <p className="muted">Documentos oficiais já existentes, em HTML para impressão. Selecione a disciplina para o relatório da turma.</p>
+          <div className="flex mb" style={{ flexWrap: "wrap" }}>
+            <button
+              className="btn btn-primary"
+              disabled={!discId}
+              onClick={() => window.open(`/relatorio/turma/${turma.id}/disciplina/${discId}`, "_blank")}
+            >
+              Relatório da turma por disciplina
+            </button>
+          </div>
+          <table>
+            <thead><tr><th>Aluno</th><th></th></tr></thead>
+            <tbody>
+              {turma.alunos.map((a) => (
                 <tr key={a.id}>
-                  <td className="sticky-name">
-                    <strong>{a.nome}</strong>
-                    <div className="flex" style={{ marginTop: 4 }}>
-                      {[1, 2, 3, 4].map((b) => (
-                        <input key={b} className="input-grade" style={{ width: 22 }} placeholder={`F${b}`} disabled={lock}
-                          value={row.faltas[b] ?? ""} onChange={(e) => setAluno(a.id, { faltas: { ...row.faltas, [b]: e.target.value } })} />
-                      ))}
-                    </div>
-                  </td>
-                  <GradeCell value={n(11)} disabled={lock} onChange={(v) => setNota(a.id, 11, v)} />
-                  <GradeCell value={n(12)} disabled={lock} onChange={(v) => setNota(a.id, 12, v)} />
-                  <GradeCell value={n(13)} disabled={lock || !r.b1?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 13, v)} />
-                  <td className="bg-mb">{r.b1?.mb != null ? r.b1.mb.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(21)} disabled={lock} onChange={(v) => setNota(a.id, 21, v)} />
-                  <GradeCell value={n(22)} disabled={lock} onChange={(v) => setNota(a.id, 22, v)} />
-                  <GradeCell value={n(23)} disabled={lock || !r.b2?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 23, v)} />
-                  <td className="bg-mb">{r.b2?.mb != null ? r.b2.mb.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(51)} disabled={lock || !r.s1?.precisaRs} cls="bg-rs" onChange={(v) => setNota(a.id, 51, v)} />
-                  <td className="bg-ms">{r.s1?.ms != null ? r.s1.ms.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(31)} disabled={lock} onChange={(v) => setNota(a.id, 31, v)} />
-                  <GradeCell value={n(32)} disabled={lock} onChange={(v) => setNota(a.id, 32, v)} />
-                  <GradeCell value={n(33)} disabled={lock || !r.b3?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 33, v)} />
-                  <td className="bg-mb">{r.b3?.mb != null ? r.b3.mb.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(41)} disabled={lock} onChange={(v) => setNota(a.id, 41, v)} />
-                  <GradeCell value={n(42)} disabled={lock} onChange={(v) => setNota(a.id, 42, v)} />
-                  <GradeCell value={n(43)} disabled={lock || !r.b4?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 43, v)} />
-                  <td className="bg-mb">{r.b4?.mb != null ? r.b4.mb.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(52)} disabled={lock || !r.s2?.precisaRs} cls="bg-rs" onChange={(v) => setNota(a.id, 52, v)} />
-                  <td className="bg-ms">{r.s2?.ms != null ? r.s2.ms.toFixed(1) : "-"}</td>
-                  <GradeCell value={n(99)} disabled={lock || !r.an?.precisaPf} cls="bg-final" onChange={(v) => setNota(a.id, 99, v)} />
-                  <td className="bg-final">{r.an?.ma != null ? r.an.ma.toFixed(1) : "-"}</td>
-                  <td>
-                    <RowStatus situacao={r.an?.situacao || (row.transferido ? "TRANSFERIDO" : "CURSANDO")} />
-                    {isCoord && row.transferido && (
-                      <button className="btn btn-sm btn-outline" onClick={async () => {
-                        await request(`/api/alunos/${a.id}/reverter-transferencia`, { method: "POST" });
-                        setAluno(a.id, { transferido: false });
-                      }}>Desfazer T</button>
-                    )}
+                  <td>{a.nome}</td>
+                  <td className="row-actions">
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>
+                    <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha de matrícula</button>
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {aba === "notas" && (
+        <>
+          <div className="card-body toolbar" style={{ background: "#f8f9fa", paddingTop: 0 }}>
+            {podeEditar && <button className="btn btn-success" onClick={salvarNotas} disabled={!discId}><i className="fas fa-save" /> Salvar notas</button>}
+            {!discId && <span className="muted">Selecione a disciplina para lançar notas.</span>}
+          </div>
+          <div className="table-wrap">
+            <table className="table-journal">
+              <thead>
+                <tr>
+                  <th rowSpan="3" className="sticky-name">ALUNO</th>
+                  <th colSpan="10">1º SEMESTRE</th>
+                  <th colSpan="10">2º SEMESTRE</th>
+                  <th colSpan="3">FINAL</th>
+                </tr>
+                <tr>
+                  <th colSpan="4">1º BIM</th><th colSpan="4">2º BIM</th><th rowSpan="2" className="bg-rs">RS</th><th rowSpan="2" className="bg-ms">MS1</th>
+                  <th colSpan="4">3º BIM</th><th colSpan="4">4º BIM</th><th rowSpan="2" className="bg-rs">RS</th><th rowSpan="2" className="bg-ms">MS2</th>
+                  <th rowSpan="2">PF</th><th rowSpan="2" className="bg-final">MA</th><th rowSpan="2">SIT</th>
+                </tr>
+                <tr>
+                  <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
+                  <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
+                  <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
+                  <th>N1</th><th>N2</th><th className="bg-rp">RP</th><th className="bg-mb">MB</th>
+                </tr>
+              </thead>
+              <tbody>
+                {turma.alunos.map((a) => {
+                  const row = rows[a.id] || emptyRow();
+                  const r = resumo(row);
+                  const lock = !discId || !podeEditar || row.transferido;
+                  const n = (cod) => row.notas[cod] ?? "";
+                  return (
+                    <tr key={a.id}>
+                      <td className="sticky-name">
+                        <strong>{a.nome}</strong>
+                      </td>
+                      <GradeCell value={n(11)} disabled={lock} onChange={(v) => setNota(a.id, 11, v)} />
+                      <GradeCell value={n(12)} disabled={lock} onChange={(v) => setNota(a.id, 12, v)} />
+                      <GradeCell value={n(13)} disabled={lock || !r.b1?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 13, v)} />
+                      <td className="bg-mb">{r.b1?.mb != null ? r.b1.mb.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(21)} disabled={lock} onChange={(v) => setNota(a.id, 21, v)} />
+                      <GradeCell value={n(22)} disabled={lock} onChange={(v) => setNota(a.id, 22, v)} />
+                      <GradeCell value={n(23)} disabled={lock || !r.b2?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 23, v)} />
+                      <td className="bg-mb">{r.b2?.mb != null ? r.b2.mb.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(51)} disabled={lock || !r.s1?.precisaRs} cls="bg-rs" onChange={(v) => setNota(a.id, 51, v)} />
+                      <td className="bg-ms">{r.s1?.ms != null ? r.s1.ms.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(31)} disabled={lock} onChange={(v) => setNota(a.id, 31, v)} />
+                      <GradeCell value={n(32)} disabled={lock} onChange={(v) => setNota(a.id, 32, v)} />
+                      <GradeCell value={n(33)} disabled={lock || !r.b3?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 33, v)} />
+                      <td className="bg-mb">{r.b3?.mb != null ? r.b3.mb.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(41)} disabled={lock} onChange={(v) => setNota(a.id, 41, v)} />
+                      <GradeCell value={n(42)} disabled={lock} onChange={(v) => setNota(a.id, 42, v)} />
+                      <GradeCell value={n(43)} disabled={lock || !r.b4?.precisaRp} cls="bg-rp" onChange={(v) => setNota(a.id, 43, v)} />
+                      <td className="bg-mb">{r.b4?.mb != null ? r.b4.mb.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(52)} disabled={lock || !r.s2?.precisaRs} cls="bg-rs" onChange={(v) => setNota(a.id, 52, v)} />
+                      <td className="bg-ms">{r.s2?.ms != null ? r.s2.ms.toFixed(1) : "-"}</td>
+                      <GradeCell value={n(99)} disabled={lock || !r.an?.precisaPf} cls="bg-final" onChange={(v) => setNota(a.id, 99, v)} />
+                      <td className="bg-final">{r.an?.ma != null ? r.an.ma.toFixed(1) : "-"}</td>
+                      <td>
+                        <RowStatus situacao={r.an?.situacao || (row.transferido ? "TRANSFERIDO" : "CURSANDO")} />
+                        {isCoord && row.transferido && (
+                          <button className="btn btn-sm btn-outline" onClick={async () => {
+                            await request(`/api/alunos/${a.id}/reverter-transferencia`, { method: "POST" });
+                            setAluno(a.id, { transferido: false });
+                          }}>Desfazer T</button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -196,6 +333,8 @@ function DiarioInfantil({ painel }) {
   const [bim, setBim] = useState("1");
   const [rows, setRows] = useState({});
   const [pareceres, setPareceres] = useState({});
+  const [msg, setMsg] = useState("");
+  const [erro, setErro] = useState("");
 
   useEffect(() => {
     request(`/api/monitoramento/turma/${turma.id}/disciplina/0`).then((dados) => {
@@ -215,18 +354,28 @@ function DiarioInfantil({ painel }) {
   }, [eixo, bim, pareceres, turma.alunos]);
 
   async function salvar() {
-    if (!eixo) return alert("Selecione o eixo.");
+    if (!eixo) return setErro("Selecione o eixo.");
+    setErro("");
     const dados = turma.alunos.map((a) => {
       const r = rows[a.id] || {};
       if (r.transferido || !r.avaliacao) return null;
       return { aluno_id: a.id, eixo, bimestre: bim, avaliacao: r.avaliacao, observacao: r.observacao };
     }).filter(Boolean);
-    await request(`/api/turmas/${turma.id}/disciplinas/0/notas`, { method: "POST", body: jsonBody(dados) });
-    alert("Pareceres salvos!");
+    try {
+      await request(`/api/turmas/${turma.id}/disciplinas/0/notas`, { method: "POST", body: jsonBody(dados) });
+      setMsg("Pareceres salvos.");
+    } catch (e) {
+      setErro(e.message || "Não foi possível salvar os pareceres.");
+    }
   }
 
   return (
     <div className="card-body">
+      {msg && <div className="alert alert-success">{msg}</div>}
+      {erro && <div className="alert alert-danger">{erro}</div>}
+      <div className="alert alert-info">
+        Educação Infantil: registro por eixos (parecer descritivo). A frequência diária do RF04 permanece como pendência de escopo.
+      </div>
       <div className="grid grid-3 mb">
         <div>
           <label className="label">Eixo</label>
@@ -247,7 +396,7 @@ function DiarioInfantil({ painel }) {
         {podeEditar && <div style={{ display: "flex", alignItems: "end" }}><button className="btn btn-primary" onClick={salvar}>Salvar pareceres</button></div>}
       </div>
       <table>
-        <thead><tr><th>Aluno</th><th>Conceito</th><th>Observações</th></tr></thead>
+        <thead><tr><th>Aluno</th><th>Conceito</th><th>Observações</th><th></th></tr></thead>
         <tbody>
           {turma.alunos.map((a) => {
             const r = rows[a.id] || {};
@@ -267,6 +416,10 @@ function DiarioInfantil({ painel }) {
                 <td>
                   <textarea className="input" disabled={lock} value={r.observacao || ""} onChange={(e) => setRows({ ...rows, [a.id]: { ...r, observacao: e.target.value } })} />
                 </td>
+                <td className="row-actions">
+                  <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/parecer/${a.id}`, "_blank")}>Parecer</button>
+                  <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${a.id}`, "_blank")}>Ficha</button>
+                </td>
               </tr>
             );
           })}
@@ -279,15 +432,23 @@ function DiarioInfantil({ painel }) {
 export default function Turma() {
   const { id } = useParams();
   const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
   const [painel, setPainel] = useState(null);
   const [erro, setErro] = useState("");
+  const aba = params.get("aba") || "notas";
+
+  function setAba(prox) {
+    const next = new URLSearchParams(params);
+    next.set("aba", prox);
+    setParams(next, { replace: true });
+  }
 
   useEffect(() => {
     request(`/api/turmas/${id}/painel`).then(setPainel).catch((e) => setErro(e.message));
   }, [id]);
 
   if (erro) return <div className="alert alert-danger">{erro}</div>;
-  if (!painel) return <p>Carregando...</p>;
+  if (!painel) return <p>Carregando diário...</p>;
 
   const infantil = painel.turma.etapaEnsino === "infantil";
 
@@ -295,15 +456,16 @@ export default function Turma() {
     <div className="card">
       <div className={infantil ? "infantil-header" : "journal-header"}>
         <div>
-          <h3 style={{ margin: 0 }}>{painel.turma.nome}</h3>
-          <small>{painel.turma.anoLetivo} | {painel.turma.escolaNome}</small>
+          <small>{rotuloEtapa(painel.turma.etapaEnsino)} · Diário de classe</small>
+          <h3 style={{ margin: "0.15rem 0 0" }}>{painel.turma.nome}</h3>
+          <small>{painel.turma.anoLetivo} · {painel.turma.escolaNome}</small>
         </div>
         <div className="flex">
-          {!painel.podeEditar && <span className="badge badge-light">LEITURA</span>}
-          <button className="btn btn-outline" style={{ color: "#fff", borderColor: "#fff" }} onClick={() => nav("/")}>Voltar</button>
+          {!painel.podeEditar && <span className="badge badge-light">Somente leitura</span>}
+          <button className="btn btn-outline btn-on-dark" onClick={() => nav("/")}>Voltar</button>
         </div>
       </div>
-      {infantil ? <DiarioInfantil painel={painel} /> : <DiarioFundamental painel={painel} />}
+      {infantil ? <DiarioInfantil painel={painel} /> : <DiarioFundamental painel={painel} aba={aba} setAba={setAba} />}
     </div>
   );
 }

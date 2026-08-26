@@ -27,9 +27,9 @@ export default function Login({ onLogin }) {
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <img src="/static/img/logo.png" alt="Logo" onError={(e) => { e.target.style.display = "none"; }} />
+        <img src="/static/img/logo.png" alt="Prefeitura Municipal de Palmeira do Piauí" />
         <h1>Educa+ Palmeira</h1>
-        <p className="sub">Sistema de Gestão Escolar</p>
+        <p className="sub">Secretaria Municipal de Educação<br />Palmeira do Piauí</p>
         {erro && <div className="alert alert-danger"><i className="fas fa-exclamation-circle" /> {erro}</div>}
         <form onSubmit={submit}>
           <label className="label" style={{ textAlign: "left" }}>Usuário / INEP</label>
@@ -46,8 +46,8 @@ export default function Login({ onLogin }) {
         </form>
       </div>
       <div className="page-footer">
-        <p>© 2026 Secretaria Municipal de Educação</p>
-        <p>Palmeira do Piauí</p>
+        <p>Prefeitura Municipal de Palmeira do Piauí</p>
+        <p>Secretaria Municipal de Educação · Educa+ Palmeira</p>
       </div>
     </div>
   );

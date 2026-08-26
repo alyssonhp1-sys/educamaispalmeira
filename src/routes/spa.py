@@ -9,6 +9,9 @@ from src.models import (
     Escola, Professor, Usuario, Aluno, Aviso, Turma, Planejamento,
     Disciplina, alunos_da_escola,
 )
+from src.indicadores import (
+    listar_alunos_em_risco, listar_diarios_pendentes, resumo_escola, resumo_rede,
+)
 
 spa_bp = Blueprint("spa", __name__)
 
@@ -167,6 +170,7 @@ def api_dashboard():
                 for c in coords
             ],
             "totalAlunos": Aluno.query.count(),
+            "indicadores": resumo_rede(),
             "configuracaoAcademica": {
                 "mediaMinima": media_minima_vigente(),
             },
@@ -202,6 +206,7 @@ def api_dashboard():
             "disciplinas": [{"id": d.id, "nome": d.nome} for d in disciplinas],
             "alunos": [aluno_payload(a) for a in alunos],
             "avisos": [aviso_payload(a) for a in avisos],
+            "indicadores": resumo_escola(escola.id),
         })
 
     if papel == "coordenador_pedagogico":
@@ -221,6 +226,9 @@ def api_dashboard():
             "planejamentos": [plan_payload(p) for p in ativ],
             "arquivados": [plan_payload(p) for p in arq],
             "turmas": [turma_payload(t) for t in turmas],
+            "indicadores": resumo_escola(current_user.escola_id),
+            "alunosEmRisco": listar_alunos_em_risco(escola_id=current_user.escola_id),
+            "diariosPendentes": listar_diarios_pendentes(escola_id=current_user.escola_id),
         })
 
     if papel == "professor":

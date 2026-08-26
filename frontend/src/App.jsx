@@ -54,7 +54,7 @@ export default function App() {
     nav("/login");
   }
 
-  if (!ready) return <p style={{ padding: 40 }}>Carregando...</p>;
+  if (!ready) return <p className="boot">Carregando o Educa+ Palmeira...</p>;
 
   if (!user) {
     return (
@@ -70,7 +70,7 @@ export default function App() {
   }
 
   function Home() {
-    if (!dash) return <p>Carregando painel...</p>;
+    if (!dash) return <p>Carregando o painel da Secretaria...</p>;
     if (dash.painel === "municipal") return <DashboardMunicipal data={dash} onReload={loadDash} />;
     if (dash.painel === "escola") return <DashboardEscola data={dash} onReload={loadDash} />;
     if (dash.painel === "coordenador") return <DashboardCoordenador data={dash} onReload={loadDash} />;

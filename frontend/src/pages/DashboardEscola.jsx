@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Modal from "../components/Modal.jsx";
 import { request, jsonBody } from "../api.js";
+import { rotuloEtapa, rotuloSituacaoAluno } from "../ui.js";
 
 function alunoAtivo(a) {
   return a.situacao === "ativo" || a.situacao === "cursando";
@@ -63,6 +64,9 @@ export default function DashboardEscola({ data, onReload }) {
   const [filtroTexto, setFiltroTexto] = useState("");
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
+  const [relTurma, setRelTurma] = useState(data.turmas[0]?.id || "");
+  const [relDisc, setRelDisc] = useState(data.disciplinas[0]?.id || "");
+  const ind = data.indicadores || {};
 
   const aguardando = useMemo(
     () => (data.alunos || []).filter((a) => !a.turmaId && alunoAtivo(a)),
@@ -165,7 +169,7 @@ export default function DashboardEscola({ data, onReload }) {
     <>
       <div className="hero escola">
         <div>
-          <small className="muted">Painel do Gestor</small>
+          <p className="kicker">Gestão escolar · Educa+ Palmeira</p>
           <h2 style={{ margin: "0.2rem 0" }}>{data.escola.nome}</h2>
           <span className="badge">INEP: {data.escola.inep}</span>
         </div>
@@ -177,6 +181,15 @@ export default function DashboardEscola({ data, onReload }) {
             <i className="fas fa-plus" /> Nova Turma
           </button>
         </div>
+      </div>
+
+      <div className="grid-stats mb">
+        <div className="stat"><h2>{ind.totalAlunos ?? (data.alunos || []).length}</h2><p>Alunos</p></div>
+        <div className="stat"><h2>{ind.alunosAtivos ?? 0}</h2><p>Ativos</p></div>
+        <div className="stat"><h2>{ind.alunosInativos ?? 0}</h2><p>Inativos</p></div>
+        <div className="stat"><h2>{ind.alunosSemTurma ?? aguardando.length}</h2><p>Sem turma</p></div>
+        <div className="stat"><h2>{ind.totalProfessores ?? data.professores.length}</h2><p>Professores</p></div>
+        <div className="stat"><h2>{ind.turmasAtivas ?? data.turmas.length}</h2><p>Turmas</p></div>
       </div>
 
       {msg && <div className="alert alert-success">{msg}</div>}
@@ -194,7 +207,7 @@ export default function DashboardEscola({ data, onReload }) {
             <div className="card" key={t.id}>
               <div className="card-body">
                 <div className="toolbar">
-                  <h4 style={{ margin: 0 }}>{t.nome} <span className="badge badge-light">{t.etapaEnsino}</span></h4>
+                  <h4 style={{ margin: 0 }}>{t.nome} <span className="badge badge-light">{rotuloEtapa(t.etapaEnsino)}</span></h4>
                   <button className="btn btn-sm btn-outline-danger" onClick={() => excluir("turma", t.id)}><i className="fas fa-trash-alt" /></button>
                 </div>
                 <p className="muted">
@@ -268,9 +281,10 @@ export default function DashboardEscola({ data, onReload }) {
                       <td>{a.nome}</td>
                       <td>{a.cpf}</td>
                       <td>{a.turmaNome || "Sem turma"}</td>
-                      <td>{a.situacao}</td>
+                      <td>{rotuloSituacaoAluno(a.situacao)}</td>
                       <td className="row-actions">
                         {a.turmaId && <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${a.id}`, "_blank")}>Boletim</button>}
+                        {a.turmaId && <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${a.id}`, "_blank")}>Declaração</button>}
                         <button className="btn btn-sm btn-outline" onClick={() => { setErro(""); setForm(fichaDe(a)); setModal("editar"); }}>Editar</button>
                         {alunoAtivo(a) && !a.turmaId && (
                           <button className="btn btn-sm btn-primary" onClick={() => { setErro(""); setForm({ id: a.id, nome: a.nome, turma_id: data.turmas[0]?.id }); setModal("enturmar"); }}>Enturmar</button>
@@ -325,6 +339,33 @@ export default function DashboardEscola({ data, onReload }) {
       {tab === "docs" && (
         <div className="card">
           <div className="card-body">
+            <h4 style={{ marginTop: 0 }}>Relatório de turma por disciplina</h4>
+            <div className="grid grid-3 mb">
+              <div>
+                <label className="label">Turma</label>
+                <select className="input" value={relTurma} onChange={(e) => setRelTurma(e.target.value)}>
+                  <option value="">Selecione</option>
+                  {data.turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label">Disciplina</label>
+                <select className="input" value={relDisc} onChange={(e) => setRelDisc(e.target.value)}>
+                  <option value="">Selecione</option>
+                  {data.disciplinas.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+                </select>
+              </div>
+              <div style={{ display: "flex", alignItems: "end" }}>
+                <button
+                  className="btn btn-primary"
+                  disabled={!relTurma || !relDisc}
+                  onClick={() => window.open(`/relatorio/turma/${relTurma}/disciplina/${relDisc}`, "_blank")}
+                >
+                  Abrir relatório
+                </button>
+              </div>
+            </div>
+            <hr className="sep" />
             <label className="label">Buscar aluno para emitir documento</label>
             <div className="rel">
               <input className="input" placeholder="Nome ou CPF" onChange={(e) => buscar(e.target.value)} />
@@ -332,18 +373,20 @@ export default function DashboardEscola({ data, onReload }) {
                 <div className="sugestoes">
                   {busca.map((a) => (
                     <div key={a.id} className="sugestao" onClick={() => { setAlunoDoc(a); setBusca([]); }}>
-                      <strong>{a.nome}</strong> <span className="muted">{a.cpf} • {a.turma}</span>
+                      <strong>{a.nome}</strong> <span className="muted">{a.cpf} · {a.turma}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
             {alunoDoc && (
-              <div className="mt flex">
+              <div className="mt docs-actions">
                 <strong>{alunoDoc.nome}</strong>
-                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${alunoDoc.id}`, "_blank")}>Declaração</button>
-                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${alunoDoc.id}`, "_blank")}>Boletim/Parecer</button>
-                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${alunoDoc.id}`, "_blank")}>Ficha</button>
+                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/cursando/${alunoDoc.id}`, "_blank")}>Declaração de matrícula</button>
+                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/declaracao/conclusao/${alunoDoc.id}`, "_blank")}>Declaração de conclusão</button>
+                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/boletim/${alunoDoc.id}`, "_blank")}>Boletim / parecer</button>
+                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/parecer/${alunoDoc.id}`, "_blank")}>Parecer da Ed. Infantil</button>
+                <button className="btn btn-sm btn-outline" onClick={() => window.open(`/documentos/comprovante-matricula/${alunoDoc.id}`, "_blank")}>Comprovante / ficha</button>
               </div>
             )}
           </div>

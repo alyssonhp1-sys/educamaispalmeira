@@ -6,7 +6,11 @@ class Config:
     # Sobe um nível para acessar a pasta instance na raiz do projeto
     ROOT_DIR = os.path.join(BASE_DIR, '..')
     
-    SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(ROOT_DIR, 'instance', 'educamais.db')
+    # EDUCAMAIS_DATABASE_URI só entra se definido no ambiente (ex.: base de demonstração).
+    SQLALCHEMY_DATABASE_URI = os.environ.get(
+        'EDUCAMAIS_DATABASE_URI',
+        'sqlite:///' + os.path.join(ROOT_DIR, 'instance', 'educamais.db'),
+    )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     
     UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')

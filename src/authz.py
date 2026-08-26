@@ -166,6 +166,14 @@ def pode_avaliar_plano(user, plan):
     return user.escola_id == plan.turma.escola_id
 
 
+def pode_reenviar_plano(user, plan):
+    if not professor(user) or not getattr(user, "professor", None):
+        return False
+    if plan.arquivado or plan.status != "revisar":
+        return False
+    return plan.professor_id == user.professor.id
+
+
 def pode_arquivar_plano(user, plan):
     if professor(user) and getattr(user, "professor", None):
         return plan.professor_id == user.professor.id

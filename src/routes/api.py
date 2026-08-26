@@ -265,9 +265,13 @@ def salvar_notas(turma_id, disciplina_id):
                     if erro_nota:
                         return err(erro_nota)
         ids = list({item['aluno_id'] for item in dados})
+        tipos = {item.get('tipo') for item in dados}
         if ids:
-            RegistroNota.query.filter(RegistroNota.aluno_id.in_(ids), RegistroNota.disciplina_id==disciplina_id).delete(synchronize_session=False)
-            RegistroFalta.query.filter(RegistroFalta.aluno_id.in_(ids), RegistroFalta.disciplina_id==disciplina_id).delete(synchronize_session=False)
+            # Salvar só faltas não pode apagar notas (e vice-versa). Payload misto mantém o comportamento anterior.
+            if tipos & {'nota', 'status'}:
+                RegistroNota.query.filter(RegistroNota.aluno_id.in_(ids), RegistroNota.disciplina_id==disciplina_id).delete(synchronize_session=False)
+            if 'falta' in tipos:
+                RegistroFalta.query.filter(RegistroFalta.aluno_id.in_(ids), RegistroFalta.disciplina_id==disciplina_id).delete(synchronize_session=False)
         for item in dados:
             a = db.session.get(Aluno, item['aluno_id'])
             v_str = str(item['valor']).upper().strip()
@@ -751,12 +755,40 @@ def aval_plan(id):
     d = read_json_dict()
     if d is None:
         return err('JSON inválido ou ausente')
-    if not d.get('status'):
-        return err('Informe o status')
-    p.status = d['status']
-    p.feedback_coordenacao = d.get('feedback')
+    status = (d.get('status') or '').strip().lower()
+    if status not in ('aprovado', 'revisar'):
+        return err('Informe o status: aprovado ou revisar.')
+    if status == 'revisar':
+        feedback = (d.get('feedback') or '').strip()
+        if not feedback:
+            return err('Informe o feedback obrigatório para devolver o planejamento à revisão.')
+        p.feedback_coordenacao = feedback
+    elif d.get('feedback') is not None:
+        p.feedback_coordenacao = (d.get('feedback') or '').strip() or None
+    p.status = status
     db.session.commit()
-    return ok({'ok': True})
+    return ok({'ok': True, 'status': p.status})
+
+
+@api_bp.route('/api/planejamento/<int:id>/reenviar', methods=['POST'])
+@login_required
+def reenviar_plan(id):
+    p = db.session.get(Planejamento, id)
+    if not p:
+        return err('Planejamento não encontrado', 404)
+    if not authz.pode_reenviar_plano(current_user, p):
+        return authz.recusa()
+    d = read_json_dict()
+    if d is None:
+        return err('JSON inválido ou ausente')
+    conteudo = (d.get('conteudo') or '').strip()
+    if not conteudo:
+        return err('Informe o conteúdo do planejamento')
+    p.conteudo = conteudo
+    p.status = 'pendente'
+    p.data_envio = datetime.utcnow()
+    db.session.commit()
+    return ok({'mensagem': 'Planejamento reenviado para análise.', 'status': p.status})
 
 @api_bp.route('/api/avisos', methods=['POST'])
 @api_bp.route('/avisos/novo', methods=['POST'])

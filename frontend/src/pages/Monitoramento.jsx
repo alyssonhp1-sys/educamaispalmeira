@@ -19,7 +19,7 @@ export default function Monitoramento() {
     <>
       <div className="hero coord">
         <div>
-          <div className="muted">Modo superusuário</div>
+          <div className="muted">Acompanhamento da Secretaria Municipal</div>
           <h2 style={{ margin: 0 }}>{data.escola.nome}</h2>
           <span className="badge">INEP: {data.escola.inep}</span>
         </div>
